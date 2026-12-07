@@ -3,6 +3,7 @@ import { onMounted } from 'vue';
 import { lorebookState, loadWorldBooks, refreshBoundBooks } from '@/state/lorebook';
 import EntryList from './EntryList.vue';
 import EntryEditor from './EntryEditor.vue';
+import './lorebook-entry-list.css';
 
 onMounted(() => {
   refreshBoundBooks();
