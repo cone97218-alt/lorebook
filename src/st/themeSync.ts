@@ -253,17 +253,17 @@ export function resolveStThemeVars(): Record<string, string> {
       : 'rgba(0, 0, 0, 0.28)';
 
   return {
-    '--myext-st-bg': toRgb(bg),
-    '--myext-st-surface': toRgb(surface),
-    '--myext-st-surface-2': toRgb(surface2),
-    '--myext-st-ink': toRgb(ink),
-    '--myext-st-ink-soft': toRgb(mixColor(bg, ink, 0.72)),
-    '--myext-st-ink-muted': toRgb(mixColor(bg, ink, 0.5)),
-    '--myext-st-accent': toRgb(accent),
-    '--myext-st-accent-soft': toRgba(accent, 0.14),
-    '--myext-st-accent-ink': accentInk,
-    '--myext-st-line': line,
-    '--myext-st-line-strong': lineStrong,
-    '--myext-st-shadow': `0 18px 48px -20px ${shadowRgba}, 0 4px 12px -6px ${shadowRgba}`,
+    '--flb-st-bg': toRgb(bg),
+    '--flb-st-surface': toRgb(surface),
+    '--flb-st-surface-2': toRgb(surface2),
+    '--flb-st-ink': toRgb(ink),
+    '--flb-st-ink-soft': toRgb(mixColor(bg, ink, 0.72)),
+    '--flb-st-ink-muted': toRgb(mixColor(bg, ink, 0.5)),
+    '--flb-st-accent': toRgb(accent),
+    '--flb-st-accent-soft': toRgba(accent, 0.14),
+    '--flb-st-accent-ink': accentInk,
+    '--flb-st-line': line,
+    '--flb-st-line-strong': lineStrong,
+    '--flb-st-shadow': `0 18px 48px -20px ${shadowRgba}, 0 4px 12px -6px ${shadowRgba}`,
   };
 }

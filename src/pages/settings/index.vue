@@ -738,7 +738,7 @@ const iconGuides = [
 }
 
 .settings-page::-webkit-scrollbar-thumb {
-  background: var(--myext-line-strong);
+  background: var(--flb-line-strong);
   border-radius: 3px;
 }
 
@@ -752,9 +752,9 @@ const iconGuides = [
   width: 100%;
   flex-shrink: 0 !important;
   margin-bottom: 12px;
-  background: var(--myext-surface);
-  border: 1px solid var(--myext-line);
-  border-radius: var(--myext-radius);
+  background: var(--flb-surface);
+  border: 1px solid var(--flb-line);
+  border-radius: var(--flb-radius);
   overflow: hidden;
   transition: border-color 0.15s;
   box-sizing: border-box;
@@ -771,12 +771,12 @@ const iconGuides = [
   padding: 14px 16px;
   cursor: pointer;
   user-select: none;
-  background: var(--myext-surface);
+  background: var(--flb-surface);
   transition: background 0.15s;
 }
 
 .accordion-head:active {
-  background: var(--myext-surface-2);
+  background: var(--flb-surface-2);
 }
 
 .head-title {
@@ -785,22 +785,22 @@ const iconGuides = [
   gap: 10px;
   font-size: 14px;
   font-weight: 600;
-  color: var(--myext-ink);
+  color: var(--flb-ink);
 }
 
 .group-icon {
   font-size: 14px;
-  color: var(--myext-accent);
+  color: var(--flb-accent);
 }
 
 .chevron-icon {
   font-size: 12px;
-  color: var(--myext-ink-muted);
+  color: var(--flb-ink-muted);
 }
 
 .accordion-content {
   padding: 12px 16px 16px;
-  border-top: 1px solid var(--myext-line);
+  border-top: 1px solid var(--flb-line);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -816,7 +816,7 @@ const iconGuides = [
 .sub-label {
   font-size: 12px;
   font-weight: 600;
-  color: var(--myext-ink-soft);
+  color: var(--flb-ink-soft);
 }
 
 /* 胶囊按钮组 */
@@ -831,10 +831,10 @@ const iconGuides = [
   align-items: center;
   gap: 6px;
   padding: 8px 14px;
-  background: var(--myext-surface-2);
-  border: 1px solid var(--myext-line);
-  border-radius: var(--myext-radius-sm);
-  color: var(--myext-ink-soft);
+  background: var(--flb-surface-2);
+  border: 1px solid var(--flb-line);
+  border-radius: var(--flb-radius-sm);
+  color: var(--flb-ink-soft);
   font-size: 12px;
   cursor: pointer;
   transition: all 0.15s;
@@ -845,9 +845,9 @@ const iconGuides = [
 }
 
 .pill-btn.active {
-  background: var(--myext-accent);
-  color: var(--myext-accent-ink);
-  border-color: var(--myext-accent);
+  background: var(--flb-accent);
+  color: var(--flb-accent-ink);
+  border-color: var(--flb-accent);
   font-weight: 600;
 }
 
@@ -865,17 +865,17 @@ const iconGuides = [
 .theme-card {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--myext-line);
-  border-radius: var(--myext-radius-sm);
+  border: 1px solid var(--flb-line);
+  border-radius: var(--flb-radius-sm);
   overflow: hidden;
   cursor: pointer;
-  background: var(--myext-surface-2);
+  background: var(--flb-surface-2);
   transition: all 0.15s;
 }
 
 .theme-card.active {
-  border-color: var(--myext-accent);
-  box-shadow: 0 0 0 1px var(--myext-accent);
+  border-color: var(--flb-accent);
+  box-shadow: 0 0 0 1px var(--flb-accent);
 }
 
 .theme-preview {
@@ -902,13 +902,13 @@ const iconGuides = [
 
 .theme-name {
   font-size: 12px;
-  color: var(--myext-ink);
+  color: var(--flb-ink);
   font-weight: 500;
 }
 
 .check-icon {
   font-size: 12px;
-  color: var(--myext-accent);
+  color: var(--flb-accent);
 }
 
 /* 开关行 */
@@ -928,18 +928,18 @@ const iconGuides = [
 .switch-title {
   font-size: 13px;
   font-weight: 500;
-  color: var(--myext-ink);
+  color: var(--flb-ink);
 }
 
 .switch-desc {
   font-size: 11px;
-  color: var(--myext-ink-muted);
+  color: var(--flb-ink-muted);
 }
 
 .toggle-checkbox {
   width: 20px;
   height: 20px;
-  accent-color: var(--myext-accent);
+  accent-color: var(--flb-accent);
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -947,9 +947,9 @@ const iconGuides = [
 .sub-settings-block {
   margin-top: 6px;
   padding: 10px 12px;
-  background: var(--myext-surface-2);
-  border-radius: var(--myext-radius-sm);
-  border: 1px solid var(--myext-line);
+  background: var(--flb-surface-2);
+  border-radius: var(--flb-radius-sm);
+  border: 1px solid var(--flb-line);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -958,13 +958,13 @@ const iconGuides = [
 .sub-group-title {
   font-size: 11px;
   font-weight: 600;
-  color: var(--myext-ink-soft);
+  color: var(--flb-ink-soft);
   margin-bottom: 2px;
 }
 
 .sub-switch-row {
   padding-bottom: 6px;
-  border-bottom: 1px dashed var(--myext-line);
+  border-bottom: 1px dashed var(--flb-line);
 }
 
 .sub-switch-row:last-child {
@@ -981,9 +981,9 @@ const iconGuides = [
 
 .mode-card {
   padding: 10px 12px;
-  background: var(--myext-surface-2);
-  border: 1px solid var(--myext-line);
-  border-radius: var(--myext-radius-sm);
+  background: var(--flb-surface-2);
+  border: 1px solid var(--flb-line);
+  border-radius: var(--flb-radius-sm);
   cursor: pointer;
   display: flex;
   flex-direction: column;
@@ -992,8 +992,8 @@ const iconGuides = [
 }
 
 .mode-card.active {
-  border-color: var(--myext-accent);
-  background: color-mix(in srgb, var(--myext-surface-2) 90%, var(--myext-accent) 10%);
+  border-color: var(--flb-accent);
+  background: color-mix(in srgb, var(--flb-surface-2) 90%, var(--flb-accent) 10%);
 }
 
 .mode-head {
@@ -1005,20 +1005,20 @@ const iconGuides = [
 .mode-name {
   font-size: 13px;
   font-weight: 600;
-  color: var(--myext-ink);
+  color: var(--flb-ink);
 }
 
 .mode-desc {
   font-size: 11px;
-  color: var(--myext-ink-soft);
+  color: var(--flb-ink-soft);
   line-height: 1.4;
 }
 
 /* 符号栏管理器 */
 .symbol-manager-box {
-  background: var(--myext-surface-2);
-  border: 1px solid var(--myext-line);
-  border-radius: var(--myext-radius-sm);
+  background: var(--flb-surface-2);
+  border: 1px solid var(--flb-line);
+  border-radius: var(--flb-radius-sm);
   padding: 12px;
 }
 
@@ -1033,7 +1033,7 @@ const iconGuides = [
   background: transparent;
   border: none;
   font-size: 11px;
-  color: var(--myext-accent);
+  color: var(--flb-accent);
   cursor: pointer;
   padding: 2px 6px;
 }
@@ -1049,8 +1049,8 @@ const iconGuides = [
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: var(--myext-surface);
-  border: 1px solid var(--myext-line);
+  background: var(--flb-surface);
+  border: 1px solid var(--flb-line);
   border-radius: 6px;
   padding: 4px 8px;
   font-size: 12px;
@@ -1058,22 +1058,22 @@ const iconGuides = [
 
 .sym-chip-label {
   font-weight: 600;
-  color: var(--myext-ink);
+  color: var(--flb-ink);
 }
 
 .sym-chip-text {
   font-size: 10px;
-  color: var(--myext-ink-muted);
-  background: var(--myext-surface-2);
+  color: var(--flb-ink-muted);
+  background: var(--flb-surface-2);
   padding: 1px 4px;
   border-radius: 4px;
-  font-family: var(--myext-font-mono);
+  font-family: var(--flb-font-mono);
 }
 
 .sym-chip-del {
   background: transparent;
   border: none;
-  color: var(--myext-ink-muted);
+  color: var(--flb-ink-muted);
   cursor: pointer;
   padding: 0 2px;
   font-size: 11px;
@@ -1093,18 +1093,18 @@ const iconGuides = [
 }
 
 .sym-input {
-  background: var(--myext-surface);
-  border: 1px solid var(--myext-line);
-  border-radius: var(--myext-radius-sm);
+  background: var(--flb-surface);
+  border: 1px solid var(--flb-line);
+  border-radius: var(--flb-radius-sm);
   padding: 6px 10px;
   font-size: 12px;
-  color: var(--myext-ink);
+  color: var(--flb-ink);
   outline: none;
   box-sizing: border-box;
 }
 
 .sym-input:focus {
-  border-color: var(--myext-accent);
+  border-color: var(--flb-accent);
 }
 
 .label-in {
@@ -1119,10 +1119,10 @@ const iconGuides = [
 }
 
 .add-sym-btn {
-  background: var(--myext-accent);
-  color: var(--myext-accent-ink);
+  background: var(--flb-accent);
+  color: var(--flb-accent-ink);
   border: none;
-  border-radius: var(--myext-radius-sm);
+  border-radius: var(--flb-radius-sm);
   width: 34px;
   height: 32px;
   display: flex;
@@ -1135,7 +1135,7 @@ const iconGuides = [
 /* 教程速查表 */
 .tutorial-tip {
   font-size: 12px;
-  color: var(--myext-ink-soft);
+  color: var(--flb-ink-soft);
   margin: 0;
   line-height: 1.5;
 }
@@ -1149,7 +1149,7 @@ const iconGuides = [
 .guide-cat-title {
   font-size: 12px;
   font-weight: 600;
-  color: var(--myext-accent);
+  color: var(--flb-accent);
   margin: 4px 0 0;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -1166,9 +1166,9 @@ const iconGuides = [
   align-items: center;
   gap: 12px;
   padding: 8px 10px;
-  background: var(--myext-surface-2);
-  border: 1px solid var(--myext-line);
-  border-radius: var(--myext-radius-sm);
+  background: var(--flb-surface-2);
+  border: 1px solid var(--flb-line);
+  border-radius: var(--flb-radius-sm);
 }
 
 .guide-icon-cell {
@@ -1177,9 +1177,9 @@ const iconGuides = [
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--myext-surface);
+  background: var(--flb-surface);
   border-radius: 6px;
-  color: var(--myext-accent);
+  color: var(--flb-accent);
   font-size: 14px;
   flex-shrink: 0;
 }
@@ -1193,12 +1193,12 @@ const iconGuides = [
 .guide-item-name {
   font-size: 12px;
   font-weight: 600;
-  color: var(--myext-ink);
+  color: var(--flb-ink);
 }
 
 .guide-item-desc {
   font-size: 11px;
-  color: var(--myext-ink-soft);
+  color: var(--flb-ink-soft);
   line-height: 1.35;
 }
 

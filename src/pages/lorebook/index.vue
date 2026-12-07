@@ -59,7 +59,7 @@ onMounted(() => {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--myext-bg);
+  background: var(--flb-bg);
 }
 
 .save-feedback-badge {
@@ -72,15 +72,15 @@ onMounted(() => {
   gap: 8px;
   padding: 6px 14px;
   border-radius: 20px;
-  background: var(--myext-surface);
-  border: 1px solid var(--myext-line);
+  background: var(--flb-surface);
+  border: 1px solid var(--flb-line);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
   backdrop-filter: blur(8px);
   z-index: 100;
   pointer-events: none;
   font-size: 13px;
   font-weight: 500;
-  color: var(--myext-ink);
+  color: var(--flb-ink);
   white-space: nowrap;
 }
 
@@ -89,7 +89,7 @@ onMounted(() => {
 }
 
 .badge-icon.saving {
-  color: var(--myext-accent);
+  color: var(--flb-accent);
 }
 
 .badge-icon.saved {

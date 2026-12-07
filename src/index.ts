@@ -22,7 +22,6 @@ import {
   disposeTopBar,
 } from '@/topbar';
 import { syncQuickReplyButton, disposeQuickReplyButton } from '@/quickReply';
-import { registerPublicInterface } from '@/public/register';
 import { ui, openApp } from '@/state/ui';
 import {
   lorebookState,
@@ -38,7 +37,7 @@ import { PLUGIN_VERSION, BUILD_HASH, IS_HELPER_MODE, versionedAssetUrl } from '@
 import '@/styles/base.css';
 import '@/styles/theme.css';
 
-const HOST_ID = 'my-extension-host';
+const HOST_ID = 'fluent-lorebook-host';
 
 /**
  * 钉死可继承排版属性，彻底切断宿主全局样式通过继承穿透进 Shadow DOM
@@ -231,7 +230,6 @@ function bindWhenReady(attempt = 0): void {
   if (host.SillyTavern?.getContext) {
     try {
       hydrateSettings();
-      void registerPublicInterface();
       bindLifecycleEvents();
     } catch (e) {
       console.error('[FluentLorebook] 初始化异常', e);

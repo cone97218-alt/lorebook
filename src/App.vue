@@ -239,7 +239,7 @@ const windowStyle = computed(() => {
 .myext-grabber-bar {
   width: 36px;
   height: 4px;
-  background: var(--myext-line-strong);
+  background: var(--flb-line-strong);
   border-radius: 2px;
 }
 

@@ -1,7 +1,7 @@
 import { openApp } from '@/state/ui';
 import { doc } from '@/st/host';
 
-const BTN_ID = 'my-ext-qr-button';
+const BTN_ID = 'fluent-lorebook-qr-btn';
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let observer: MutationObserver | null = null;
 

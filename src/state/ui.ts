@@ -66,11 +66,13 @@ export interface UiState {
   replaceNativeWorldBook: boolean;
 }
 
+import { hostStorage } from '@/st/host';
+
 const PAGE_STORAGE_KEY = 'st_fluent_lorebook.ui.page';
 
 function loadActivePage(): string {
   try {
-    return localStorage.getItem(PAGE_STORAGE_KEY) || 'lorebook';
+    return hostStorage.getItem(PAGE_STORAGE_KEY) || 'lorebook';
   } catch {
     return 'lorebook';
   }
@@ -216,7 +218,7 @@ watch(
   () => ui.activePage,
   val => {
     try {
-      localStorage.setItem(PAGE_STORAGE_KEY, val);
+      hostStorage.setItem(PAGE_STORAGE_KEY, val);
     } catch {
       /* ignore */
     }

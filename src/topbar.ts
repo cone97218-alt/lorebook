@@ -4,7 +4,7 @@ import { getContext } from '@/st/context';
 import { host, doc, createHostAbortController, getHostJQuery } from '@/st/host';
 import { getHostWorldInfo } from '@/api/lorebook';
 
-const BTN_ID = 'my-ext-topbar-button';
+const BTN_ID = 'fluent-lorebook-topbar-btn';
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let interceptorAbort: AbortController | null = null;
 let hookedHostWI: any = null;

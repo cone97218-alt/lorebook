@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { openApp } from '@/state/ui';
+import { hostStorage } from '@/st/host';
 import { computed, reactive, ref } from 'vue';
 
 const orbSize = 44;
 const SNAP_ZONE = 40;
-const POS_KEY = 'my_ext.orb.pos';
+const POS_KEY = 'st_fluent_lorebook.orb.pos';
+const LEGACY_POS_KEY = 'my_ext.orb.pos';
 
 interface OrbPos {
   dock: 'left' | 'right' | 'none';
@@ -14,7 +16,7 @@ interface OrbPos {
 
 function loadPos(): OrbPos {
   try {
-    const raw = localStorage.getItem(POS_KEY);
+    const raw = hostStorage.getItem(POS_KEY) || hostStorage.getItem(LEGACY_POS_KEY);
     if (raw) return JSON.parse(raw);
   } catch {
     /* ignore */
@@ -31,7 +33,7 @@ let activePointer: number | null = null;
 
 function savePos(): void {
   try {
-    localStorage.setItem(POS_KEY, JSON.stringify(pos));
+    hostStorage.setItem(POS_KEY, JSON.stringify(pos));
   } catch {
     /* ignore */
   }
@@ -120,8 +122,8 @@ function onPointerUp(e: PointerEvent): void {
   position: fixed;
   z-index: 9999;
   border-radius: 50%;
-  background: var(--myext-accent);
-  color: var(--myext-accent-ink);
+  background: var(--flb-accent);
+  color: var(--flb-accent-ink);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
   display: flex;
   align-items: center;

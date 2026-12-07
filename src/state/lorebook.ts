@@ -27,8 +27,10 @@ import {
 import { host, doc, createHostAbortController } from '@/st/host';
 import {
   loadSnapshots,
+  loadSnapshotsAsync,
   createSnapshot,
   deleteSnapshot,
+  deleteAllSnapshotsForBook,
   applySnapshot,
   overwriteSnapshot,
   compareSnapshot,
@@ -44,14 +46,46 @@ import { createZipBlob } from '@/api/zip';
 import { toast } from '@/st/toast';
 import { ui, onAppClose } from '@/state/ui';
 import { recordAction } from '@/state/history';
+import {
+  loadLastScope,
+  saveLastScope,
+  loadLastBook,
+  saveLastBook,
+  loadScopeBooks,
+  saveScopeBooks,
+  loadBookSortOrders,
+  saveBookSortOrders,
+  getBookSortOrder,
+  setBookSortOrder,
+  saveGlobalSortOrder,
+  loadInitialSortOrder,
+  saveGroupOrderStorage,
+  loadGroupOrderStorage,
+  saveGroupStorage,
+  loadGroupStorage,
+  removeBookLocalMeta,
+  type BookScopeFilter,
+  type SortOrder,
+} from '@/state/storage';
 
 export type { WorldBookSnapshot, SnapshotDiff } from '@/api/snapshots';
 export type { WorldInfoActivationBatch, WorldInfoActivationEntry } from '@/api/activation';
+export type { BookScopeFilter, SortOrder } from '@/state/storage';
+export {
+  saveScopeBooks,
+  loadBookSortOrders,
+  saveBookSortOrders,
+  getBookSortOrder,
+  setBookSortOrder,
+  saveGroupOrderStorage,
+  loadGroupOrderStorage,
+  saveGroupStorage,
+  loadGroupStorage,
+} from '@/state/storage';
 
 export type FilterType = 'all' | 'enabled' | 'disabled' | 'constant' | 'vectorized';
 export type FontSize = 'sm' | 'md' | 'lg';
 export type WorldBookTab = 'entries' | 'groups' | 'snapshots' | 'monitor';
-export type BookScopeFilter = 'all' | 'character' | 'chat' | 'global';
 
 export interface EntryGroup {
   name: string;
@@ -59,175 +93,6 @@ export interface EntryGroup {
   enabledCount: number;
   totalCount: number;
   allEnabled: boolean;
-}
-
-export type SortOrder =
-  | 'priority'
-  | 'custom'
-  | 'title_asc'
-  | 'title_desc'
-  | 'token_asc'
-  | 'token_desc'
-  | 'depth_asc'
-  | 'depth_desc'
-  | 'order_asc'
-  | 'order_desc'
-  | 'uid_asc'
-  | 'uid_desc'
-  | 'prob_asc'
-  | 'prob_desc';
-
-const LAST_BOOK_STORAGE_KEY = 'st_fluent_lorebook.last_book';
-const SCOPE_BOOKS_STORAGE_KEY = 'st_fluent_lorebook.scope_books';
-const LAST_SCOPE_STORAGE_KEY = 'st_fluent_lorebook.last_scope';
-const SORT_STORAGE_KEY = 'st_fluent_lorebook.sort_order';
-
-function loadLastScope(): BookScopeFilter {
-  try {
-    const s = localStorage.getItem(LAST_SCOPE_STORAGE_KEY) as BookScopeFilter;
-    if (s && ['all', 'character', 'chat', 'global'].includes(s)) {
-      return s;
-    }
-  } catch {}
-  return 'all';
-}
-
-function loadScopeBooks(): Record<BookScopeFilter, string> {
-  try {
-    const raw = localStorage.getItem(SCOPE_BOOKS_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      return {
-        all: parsed.all || '',
-        character: parsed.character || '',
-        chat: parsed.chat || '',
-        global: parsed.global || '',
-      };
-    }
-  } catch {}
-  return { all: '', character: '', chat: '', global: '' };
-}
-
-export function saveScopeBooks(scopeBooks: Record<BookScopeFilter, string>): void {
-  try {
-    localStorage.setItem(SCOPE_BOOKS_STORAGE_KEY, JSON.stringify(scopeBooks));
-  } catch (err) {
-    console.error('[Lorebook] saveScopeBooks error:', err);
-  }
-}
-
-const BOOK_SORT_STORAGE_KEY = 'st_fluent_lorebook.book_sort_orders';
-
-export function loadBookSortOrders(): Record<string, SortOrder> {
-  try {
-    const raw = localStorage.getItem(BOOK_SORT_STORAGE_KEY);
-    if (raw) return JSON.parse(raw) || {};
-  } catch {}
-  return {};
-}
-
-export function saveBookSortOrders(map: Record<string, SortOrder>): void {
-  try {
-    localStorage.setItem(BOOK_SORT_STORAGE_KEY, JSON.stringify(map));
-  } catch (err) {
-    console.error('[Lorebook] saveBookSortOrders error:', err);
-  }
-}
-
-export function getBookSortOrder(bookName: string): SortOrder {
-  if (!bookName) return loadSortOrder();
-  const map = loadBookSortOrders();
-  return map[bookName] || loadSortOrder();
-}
-
-export function setBookSortOrder(bookName: string, sort: SortOrder): void {
-  if (!bookName) return;
-  const map = loadBookSortOrders();
-  map[bookName] = sort;
-  saveBookSortOrders(map);
-}
-
-function loadSortOrder(): SortOrder {
-  try {
-    return (localStorage.getItem(SORT_STORAGE_KEY) as SortOrder) || 'order_asc';
-  } catch {
-    return 'order_asc';
-  }
-}
-
-function loadInitialSortOrder(): SortOrder {
-  try {
-    const lastBook = localStorage.getItem(LAST_BOOK_STORAGE_KEY);
-    if (lastBook) {
-      const bookSort = getBookSortOrder(lastBook);
-      if (bookSort) return bookSort;
-    }
-  } catch {}
-  return loadSortOrder();
-}
-
-const DISPLAY_GROUP_STORAGE_PREFIX = 'st_fluent_lorebook_display_groups:';
-const LEGACY_GROUP_STORAGE_PREFIX = 'st_fluent_lorebook_groups:';
-const GROUP_ORDER_STORAGE_PREFIX = 'st_fluent_lorebook_group_order:';
-
-function getGroupStorageKey(bookName: string): string {
-  return `${DISPLAY_GROUP_STORAGE_PREFIX}${encodeURIComponent(bookName.trim())}`;
-}
-
-function getLegacyGroupStorageKey(bookName: string): string {
-  return `${LEGACY_GROUP_STORAGE_PREFIX}${encodeURIComponent(bookName.trim())}`;
-}
-
-function getGroupOrderStorageKey(bookName: string): string {
-  return `${GROUP_ORDER_STORAGE_PREFIX}${encodeURIComponent(bookName.trim())}`;
-}
-
-export function saveGroupOrderStorage(bookName: string, order: string[]): void {
-  if (!bookName) return;
-  try {
-    localStorage.setItem(getGroupOrderStorageKey(bookName), JSON.stringify(order));
-  } catch (err) {
-    console.error('[Lorebook] saveGroupOrderStorage error:', err);
-  }
-}
-
-export function loadGroupOrderStorage(bookName: string): string[] {
-  if (!bookName) return [];
-  try {
-    const raw = localStorage.getItem(getGroupOrderStorageKey(bookName));
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((g): g is string => typeof g === 'string' && Boolean(g)) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveGroupStorage(bookName: string, data: WorldInfoData | null): void {
-  if (!bookName || !data?.entries) return;
-  try {
-    const map: Record<number, string> = {};
-    for (const [uidStr, entry] of Object.entries(data.entries)) {
-      const grp = (entry.display_group || (entry as any).extensions?.display_group || '').trim();
-      if (grp) {
-        map[Number(uidStr)] = grp;
-      }
-    }
-    localStorage.setItem(getGroupStorageKey(bookName), JSON.stringify(map));
-  } catch (err) {
-    console.error('[Lorebook] saveGroupStorage error:', err);
-  }
-}
-
-export function loadGroupStorage(bookName: string): Record<number, string> {
-  if (!bookName) return {};
-  try {
-    const raw = localStorage.getItem(getGroupStorageKey(bookName)) || localStorage.getItem(getLegacyGroupStorageKey(bookName));
-    if (!raw) return {};
-    return JSON.parse(raw) || {};
-  } catch {
-    return {};
-  }
 }
 
 export const lorebookState = reactive({
@@ -284,13 +149,9 @@ watch(
 watch(
   () => lorebookState.sortOrder,
   val => {
-    try {
-      localStorage.setItem(SORT_STORAGE_KEY, val);
-      if (lorebookState.currentBook) {
-        setBookSortOrder(lorebookState.currentBook, val);
-      }
-    } catch {
-      /* ignore */
+    saveGlobalSortOrder(val);
+    if (lorebookState.currentBook) {
+      setBookSortOrder(lorebookState.currentBook, val);
     }
   },
 );
@@ -562,9 +423,7 @@ export const filteredBooks = computed<string[]>(() => {
  */
 export async function switchBookScope(scope: BookScopeFilter): Promise<void> {
   lorebookState.bookScope = scope;
-  try {
-    localStorage.setItem(LAST_SCOPE_STORAGE_KEY, scope);
-  } catch {}
+  saveLastScope(scope);
   refreshBoundBooks();
 
   const available = getBooksForScope(scope);
@@ -738,7 +597,7 @@ export async function loadWorldBooks(forceReloadCurrent = false): Promise<void> 
     const currentScope = lorebookState.bookScope;
     const available = getBooksForScope(currentScope);
     const rememberedScopeBook = lorebookState.scopeBooks[currentScope];
-    const lastGlobalBook = localStorage.getItem(LAST_BOOK_STORAGE_KEY);
+    const lastGlobalBook = loadLastBook();
 
     let target = '';
     if (rememberedScopeBook && available.includes(rememberedScopeBook)) {
@@ -852,7 +711,7 @@ export async function selectWorldBook(name: string, keepActiveUid = false, force
   lorebookState.currentBook = name;
   lorebookState.scopeBooks[lorebookState.bookScope] = name;
   saveScopeBooks(lorebookState.scopeBooks);
-  localStorage.setItem(LAST_BOOK_STORAGE_KEY, name);
+  saveLastBook(name);
 
   // 恢复该世界书绑定的条目显示方式（排序）
   const boundSort = getBookSortOrder(name);
@@ -1282,10 +1141,8 @@ export async function deleteCurrentBook(): Promise<boolean> {
     const sortMap = loadBookSortOrders();
     delete sortMap[name];
     saveBookSortOrders(sortMap);
-    try {
-      localStorage.removeItem(getGroupStorageKey(name));
-      localStorage.removeItem(getGroupOrderStorageKey(name));
-    } catch {}
+    removeBookLocalMeta(name);
+    deleteAllSnapshotsForBook(name);
     lorebookState.currentBook = '';
     lorebookState.bookData = null;
     lorebookState.activeUid = null;
@@ -1329,9 +1186,7 @@ export async function renameCurrentBook(newName: string): Promise<boolean> {
     if (oldOrder.length > 0) {
       saveGroupOrderStorage(cleanNew, oldOrder);
     }
-    try {
-      localStorage.removeItem(getGroupOrderStorageKey(oldName));
-    } catch {}
+    removeBookLocalMeta(oldName);
     await selectWorldBook(cleanNew, true, false);
   } else {
     toast('重命名失败，可能名称重名或非法', 'warning');
@@ -1541,11 +1396,17 @@ export function moveGroupOrder(groupName: string, delta: -1 | 1): void {
  * 刷新当前世界书快照列表
  */
 export function refreshSnapshots(): void {
-  if (!lorebookState.currentBook) {
+  const book = lorebookState.currentBook;
+  if (!book) {
     lorebookState.snapshots = [];
     return;
   }
-  lorebookState.snapshots = loadSnapshots(lorebookState.currentBook);
+  lorebookState.snapshots = loadSnapshots(book);
+  void loadSnapshotsAsync(book).then(list => {
+    if (lorebookState.currentBook === book) {
+      lorebookState.snapshots = list;
+    }
+  });
 }
 
 /**
@@ -2274,10 +2135,8 @@ export async function batchDeleteBooks(
     const sortMap = loadBookSortOrders();
     for (const n of deletedSet) {
       delete sortMap[n];
-      try {
-        localStorage.removeItem(getGroupStorageKey(n));
-        localStorage.removeItem(getGroupOrderStorageKey(n));
-      } catch {}
+      removeBookLocalMeta(n);
+      deleteAllSnapshotsForBook(n);
     }
     saveBookSortOrders(sortMap);
     if (deletedSet.has(lorebookState.currentBook)) {
