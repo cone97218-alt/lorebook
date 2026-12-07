@@ -2,6 +2,9 @@ import { reactive, ref, computed, watch } from 'vue';
 import {
   fetchWorldBookList,
   fetchWorldBookData,
+  fetchWorldBookRawJson,
+  getHostWorldInfo,
+  runWithConcurrency,
   saveWorldBookData,
   createNewWorldBook,
   deleteWorldBook,
@@ -21,6 +24,7 @@ import {
   type WorldInfoEntry,
   type BoundWorldBooks,
 } from '@/api/lorebook';
+import { host, doc, createHostAbortController } from '@/st/host';
 import {
   loadSnapshots,
   createSnapshot,
@@ -36,6 +40,7 @@ import {
   listenActivations,
   type WorldInfoActivationBatch,
 } from '@/api/activation';
+import { createZipBlob } from '@/api/zip';
 import { toast } from '@/st/toast';
 import { ui, onAppClose } from '@/state/ui';
 import { recordAction } from '@/state/history';
@@ -340,23 +345,16 @@ watch(
   },
 );
 
-// 浏览器切后台或页面关闭时的多层安全落盘保障
-if (typeof window !== 'undefined') {
-  window.addEventListener('beforeunload', () => {
-    if (editorFlushCallback) {
-      try {
-        editorFlushCallback();
-      } catch {
-        /* ignore */
-      }
-    }
-    if (lorebookState.isDirty && lorebookState.currentBook && lorebookState.bookData) {
-      void saveImmediately(false);
-    }
-  });
+// 浏览器切后台或页面关闭时的多层安全落盘保障（统一由 AbortController 管理以便热重载彻底卸载）
+let lifecycleAbort: AbortController | null = null;
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
+if (typeof host !== 'undefined' && host && doc) {
+  lifecycleAbort = createHostAbortController();
+  const signal = lifecycleAbort.signal;
+
+  host.addEventListener(
+    'beforeunload',
+    () => {
       if (editorFlushCallback) {
         try {
           editorFlushCallback();
@@ -364,11 +362,40 @@ if (typeof window !== 'undefined') {
           /* ignore */
         }
       }
-      if (lorebookState.isDirty) {
+      if (lorebookState.isDirty && lorebookState.currentBook && lorebookState.bookData) {
         void saveImmediately(false);
       }
-    }
-  });
+    },
+    { signal },
+  );
+
+  doc.addEventListener(
+    'visibilitychange',
+    () => {
+      if (doc.visibilityState === 'hidden') {
+        if (editorFlushCallback) {
+          try {
+            editorFlushCallback();
+          } catch {
+            /* ignore */
+          }
+        }
+        if (lorebookState.isDirty) {
+          void saveImmediately(false);
+        }
+      }
+    },
+    { signal },
+  );
+}
+
+export function disposeLorebookListeners(): void {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  lifecycleAbort?.abort();
+  lifecycleAbort = null;
 }
 
 export const activeEntry = computed<WorldInfoEntry | null>(() => {
@@ -2223,11 +2250,19 @@ export async function batchSetGroup(groupName: string): Promise<void> {
 /**
  * 批量删除多本世界书
  */
-export async function batchDeleteBooks(names: string[]): Promise<boolean> {
+export async function batchDeleteBooks(
+  names: string[],
+  onProgress?: (done: number, total: number) => void,
+): Promise<boolean> {
   if (!names.length) return false;
-  const res = await batchDeleteWorldBooks(names);
+  const res = await batchDeleteWorldBooks(names, onProgress);
   if (res.success > 0) {
-    toast(`成功删除 ${res.success} 本世界书`, 'success');
+    toast(
+      res.failed === 0
+        ? `已删除 ${res.success} 本世界书`
+        : `已删除 ${res.success} 本，${res.failed} 本失败`,
+      res.failed === 0 ? 'success' : 'warning',
+    );
     const deletedSet = new Set(res.deletedNames.length ? res.deletedNames : names);
     lorebookState.books = lorebookState.books.filter(b => !deletedSet.has(b));
     for (const key of Object.keys(lorebookState.scopeBooks) as BookScopeFilter[]) {
@@ -2250,8 +2285,12 @@ export async function batchDeleteBooks(names: string[]): Promise<boolean> {
       lorebookState.bookData = null;
       lorebookState.activeUid = null;
       lorebookState.groupOrder = [];
+      const available = getBooksForScope(lorebookState.bookScope);
+      if (available.length > 0) {
+        await selectWorldBook(available[0], false, false);
+      }
     }
-    await loadWorldBooks(false);
+    refreshBoundBooks();
     return true;
   } else {
     toast('删除失败', 'warning');
@@ -2260,49 +2299,49 @@ export async function batchDeleteBooks(names: string[]): Promise<boolean> {
 }
 
 /**
- * 批量导入多本世界书 JSON（并发读取与写入，秒级完成导入）
+ * 批量导入多本世界书 JSON（滑动窗口 8 并发读取与写入，避免单本大文件阻塞队列）
  */
-export async function batchImportBooks(files: FileList | File[]): Promise<{ success: number; failed: number; names: string[] }> {
+export async function batchImportBooks(
+  files: FileList | File[],
+  onProgress?: (done: number, total: number) => void,
+): Promise<{ success: number; failed: number; names: string[] }> {
   let success = 0;
   let failed = 0;
+  let completed = 0;
   const importedNames: string[] = [];
   const fileArray = Array.from(files);
-  const CONCURRENCY = 6;
+  const total = fileArray.length;
 
-  for (let i = 0; i < fileArray.length; i += CONCURRENCY) {
-    const chunk = fileArray.slice(i, i + CONCURRENCY);
-    const results = await Promise.all(
-      chunk.map(async file => {
-        const bookName = file.name.replace(/\.json$/i, '').trim();
-        if (!bookName) {
-          return { bookName: '', ok: false };
-        }
-        try {
-          const text = await file.text();
-          const ok = await importWorldBookFromJson(bookName, text, { skipHostNotify: true });
-          return { bookName, ok };
-        } catch (err) {
-          console.error(`[Lorebook] Failed to import ${file.name}:`, err);
-          return { bookName, ok: false };
-        }
-      }),
-    );
-
-    for (const r of results) {
-      if (r.ok && r.bookName) {
-        success++;
-        importedNames.push(r.bookName);
-      } else {
-        failed++;
+  await runWithConcurrency(fileArray, 8, async file => {
+    const bookName = file.name.replace(/\.json$/i, '').trim();
+    let ok = false;
+    if (bookName) {
+      try {
+        const text = await file.text();
+        ok = await importWorldBookFromJson(bookName, text, { skipHostNotify: true, skipSort: true });
+      } catch (err) {
+        console.error(`[Lorebook] Failed to import ${file.name}:`, err);
       }
     }
-  }
+    completed++;
+    if (ok && bookName) {
+      success++;
+      importedNames.push(bookName);
+    } else {
+      failed++;
+    }
+    onProgress?.(completed, total);
+  });
 
   if (success > 0) {
+    const hostWI = await getHostWorldInfo();
+    if (Array.isArray(hostWI?.world_names)) {
+      hostWI.world_names.sort((a: string, b: string) => a.localeCompare(b));
+    }
+
     const mergedSet = new Set([...lorebookState.books, ...importedNames]);
     lorebookState.books = Array.from(mergedSet).sort((a, b) => a.localeCompare(b));
-
-    await loadWorldBooks(false);
+    refreshBoundBooks();
 
     // 若当前未选世界书，或刚刚导入的书包含当前书，立即从内存缓存秒开
     if (!lorebookState.currentBook && importedNames[0]) {
@@ -2315,15 +2354,161 @@ export async function batchImportBooks(files: FileList | File[]): Promise<{ succ
     void syncHostWorldInfoList();
 
     if (failed === 0) {
-      toast(`成功导入 ${success} 本世界书`, 'success');
+      toast(`已导入 ${success} 本世界书`, 'success');
     } else {
-      toast(`成功导入 ${success} 本世界书，${failed} 本失败`, 'warning');
+      toast(`已导入 ${success} 本，${failed} 本失败`, 'warning');
     }
   } else {
-    toast('导入未成功，请检查文件格式是否有效', 'warning');
+    toast('导入失败，请检查文件格式', 'warning');
   }
 
   return { success, failed, names: importedNames };
+}
+
+function sanitizeDownloadFilename(name: string, fallback = 'lorebook'): string {
+  const cleaned = name
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned || fallback;
+}
+
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  const url = host.URL.createObjectURL(blob);
+  const a = doc.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.style.display = 'none';
+  doc.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => host.URL.revokeObjectURL(url), 1000);
+}
+
+function formatExportTimestamp(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+}
+
+async function resolveWorldBookRawJsonForExport(bookName: string): Promise<string | null> {
+  if (!bookName) return null;
+  if (bookName === lorebookState.currentBook && lorebookState.bookData) {
+    if (editorFlushCallback) {
+      try {
+        editorFlushCallback();
+      } catch {
+        /* ignore */
+      }
+    }
+    return JSON.stringify(lorebookState.bookData, null, 2);
+  }
+  return fetchWorldBookRawJson(bookName);
+}
+
+/**
+ * 导出单本完整世界书为标准 JSON 文件（可直接导入酒馆或其他设备）
+ */
+export async function exportWorldBook(bookName?: string): Promise<boolean> {
+  const targetName = (bookName || lorebookState.currentBook || '').trim();
+  if (!targetName) {
+    toast('请先选择世界书', 'warning');
+    return false;
+  }
+
+  const jsonStr = await resolveWorldBookRawJsonForExport(targetName);
+  if (!jsonStr) {
+    toast(`导出失败：无法读取「${targetName}」`, 'warning');
+    return false;
+  }
+
+  const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+  triggerBlobDownload(blob, `${sanitizeDownloadFilename(targetName)}.json`);
+  toast(`已导出「${targetName}」`, 'success');
+  return true;
+}
+
+/**
+ * 批量导出多本完整世界书（滑动窗口 8 并发 + 零重复反序列化，支持打包 ZIP 或逐个下载 JSON）
+ */
+export async function batchExportBooks(
+  names: string[],
+  mode: 'zip' | 'json' = 'zip',
+  onProgress?: (done: number, total: number) => void,
+): Promise<{ success: number; failed: number }> {
+  const uniqueNames = Array.from(new Set(names.map(n => n.trim()).filter(Boolean)));
+  if (uniqueNames.length === 0) {
+    toast('请先选择世界书', 'warning');
+    return { success: 0, failed: 0 };
+  }
+
+  let completed = 0;
+  const total = uniqueNames.length;
+  const results = await runWithConcurrency(uniqueNames, 8, async name => {
+    let content: string | null = null;
+    try {
+      content = await resolveWorldBookRawJsonForExport(name);
+    } catch (err) {
+      console.error(`[Lorebook] Failed to export worldbook "${name}":`, err);
+    }
+    completed++;
+    onProgress?.(completed, total);
+    return { name, content };
+  });
+
+  const exported: Array<{ bookName: string; filename: string; content: string }> = [];
+  let failed = 0;
+  for (const r of results) {
+    if (r.content !== null) {
+      exported.push({
+        bookName: r.name,
+        filename: `${sanitizeDownloadFilename(r.name)}.json`,
+        content: r.content,
+      });
+    } else {
+      failed++;
+    }
+  }
+
+  const success = exported.length;
+  if (success === 0) {
+    toast('批量导出失败', 'warning');
+    return { success: 0, failed };
+  }
+
+  if (mode === 'zip' && success > 1) {
+    const zipBlob = createZipBlob(
+      exported.map(item => ({
+        name: item.filename,
+        content: item.content,
+      })),
+    );
+    triggerBlobDownload(zipBlob, `lorebooks_${formatExportTimestamp()}.zip`);
+    if (failed === 0) {
+      toast(`已导出 ${success} 本世界书 (ZIP)`, 'success');
+    } else {
+      toast(`已导出 ${success} 本，${failed} 本失败`, 'warning');
+    }
+  } else {
+    for (let i = 0; i < exported.length; i++) {
+      const item = exported[i];
+      const blob = new Blob([item.content], { type: 'application/json;charset=utf-8' });
+      triggerBlobDownload(blob, item.filename);
+      if (i < exported.length - 1) {
+        await new Promise(resolve => setTimeout(resolve, 180));
+      }
+    }
+    if (failed === 0) {
+      toast(
+        success === 1 ? `已导出「${exported[0].bookName}」` : `已导出 ${success} 本世界书`,
+        'success',
+      );
+    } else {
+      toast(`已导出 ${success} 本，${failed} 本失败`, 'warning');
+    }
+  }
+
+  return { success, failed };
 }
 
 /**

@@ -1,3 +1,5 @@
+import { host } from '@/st/host';
+
 type ToastType = 'info' | 'success' | 'warning' | 'error';
 
 interface Toastr {
@@ -13,7 +15,7 @@ interface Toastr {
  */
 export function toast(message: string, type: ToastType = 'info', title = '世界书'): void {
   try {
-    const t = (window as unknown as { toastr?: Toastr }).toastr;
+    const t = (host as unknown as { toastr?: Toastr }).toastr;
     if (t && typeof t[type] === 'function') {
       t[type](message, title);
       return;

@@ -21,6 +21,8 @@ const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'ut
 export default defineConfig(({ mode }) => ({
   define: {
     __PLUGIN_VERSION__: JSON.stringify(pkg.version ?? '1.0.0'),
+    __BUILD_HASH__: JSON.stringify('ext'),
+    __HELPER_MODE__: JSON.stringify(false),
   },
 
   plugins: [

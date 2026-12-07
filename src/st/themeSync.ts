@@ -1,3 +1,5 @@
+import { host, doc } from '@/st/host';
+
 export interface RgbaColor {
   r: number;
   g: number;
@@ -93,10 +95,10 @@ function parseColorDirect(input: string): RgbaColor | null {
 }
 
 function resolveCssVarColor(varName: string): RgbaColor | null {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+  if (typeof host === 'undefined' || !doc) return null;
 
-  const rootStyle = getComputedStyle(document.documentElement);
-  const bodyStyle = document.body ? getComputedStyle(document.body) : null;
+  const rootStyle = host.getComputedStyle(doc.documentElement);
+  const bodyStyle = doc.body ? host.getComputedStyle(doc.body) : null;
   const raw = (bodyStyle?.getPropertyValue(varName) || rootStyle.getPropertyValue(varName) || '').trim();
   if (!raw) return null;
 
@@ -104,13 +106,13 @@ function resolveCssVarColor(varName: string): RgbaColor | null {
   if (direct) return direct;
 
   // 对于包含 var(...)、hsl(...)、oklch(...) 等复杂表达式，用临时探测节点让浏览器计算最终 RGBA
-  const host = document.body || document.documentElement;
-  const probe = document.createElement('span');
+  const container = doc.body || doc.documentElement;
+  const probe = doc.createElement('span');
   probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;width:0;height:0;';
   probe.style.color = `var(${varName})`;
-  host.appendChild(probe);
+  container.appendChild(probe);
   try {
-    const computed = getComputedStyle(probe).color;
+    const computed = host.getComputedStyle(probe).color;
     return parseColorDirect(computed);
   } finally {
     probe.remove();

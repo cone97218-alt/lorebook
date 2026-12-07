@@ -1,4 +1,5 @@
 import { openApp } from '@/state/ui';
+import { doc } from '@/st/host';
 
 const BTN_ID = 'my-ext-qr-button';
 let pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -7,14 +8,14 @@ let observer: MutationObserver | null = null;
 function ensureButtonHolder(sendForm: HTMLElement): HTMLElement {
   let bar = Array.from(sendForm.querySelectorAll('div')).find(d => d.id === 'qr--bar') as HTMLElement | undefined;
   if (!bar) {
-    bar = document.createElement('div');
+    bar = doc.createElement('div');
     bar.id = 'qr--bar';
     bar.className = 'flex-container flexGap5';
     sendForm.prepend(bar);
   }
   let holder = bar.querySelector('.qr--buttons') as HTMLElement | null;
   if (!holder) {
-    holder = document.createElement('div');
+    holder = doc.createElement('div');
     holder.className = 'qr--buttons';
     bar.appendChild(holder);
   }
@@ -22,13 +23,13 @@ function ensureButtonHolder(sendForm: HTMLElement): HTMLElement {
 }
 
 function buildButton(title = '打开扩展'): HTMLElement {
-  const btn = document.createElement('div');
+  const btn = doc.createElement('div');
   btn.id = BTN_ID;
   btn.className = 'qr--button menu_button interactable';
   btn.setAttribute('tabindex', '0');
   btn.title = title;
 
-  const icon = document.createElement('i');
+  const icon = doc.createElement('i');
   icon.className = 'qr--button-icon fa-solid fa-puzzle-piece';
   btn.appendChild(icon);
 
@@ -41,9 +42,9 @@ function buildButton(title = '打开扩展'): HTMLElement {
 }
 
 function tryInject(title?: string): boolean {
-  const sendForm = document.getElementById('send_form');
+  const sendForm = doc.getElementById('send_form');
   if (!sendForm) return false;
-  if (document.getElementById(BTN_ID)) return true;
+  if (doc.getElementById(BTN_ID)) return true;
 
   const holder = ensureButtonHolder(sendForm);
   holder.appendChild(buildButton(title));
@@ -51,15 +52,15 @@ function tryInject(title?: string): boolean {
 }
 
 function removeButton(): void {
-  document.getElementById(BTN_ID)?.remove();
+  doc.getElementById(BTN_ID)?.remove();
 }
 
 function startObserver(title?: string): void {
   if (observer) return;
-  const sendForm = document.getElementById('send_form');
+  const sendForm = doc.getElementById('send_form');
   if (!sendForm) return;
   observer = new MutationObserver(() => {
-    if (!document.getElementById(BTN_ID)) tryInject(title);
+    if (!doc.getElementById(BTN_ID)) tryInject(title);
   });
   observer.observe(sendForm, { childList: true, subtree: true });
 }
@@ -89,7 +90,16 @@ export function syncQuickReplyButton(enabled: boolean, title = '打开扩展'): 
     if (tryInject(title) || ++attempts > 40) {
       if (pollTimer) clearInterval(pollTimer);
       pollTimer = null;
-      if (document.getElementById(BTN_ID)) startObserver(title);
+      if (doc.getElementById(BTN_ID)) startObserver(title);
     }
   }, 500);
+}
+
+export function disposeQuickReplyButton(): void {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+  stopObserver();
+  removeButton();
 }

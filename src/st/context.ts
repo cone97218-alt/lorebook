@@ -85,9 +85,11 @@ declare global {
 /**
  * 取得 ST 上下文对象；未就绪时返回 null。
  */
+import { host, doc } from '@/st/host';
+
 export function getContext(): STContext | null {
   try {
-    return window.SillyTavern?.getContext?.() ?? null;
+    return host.SillyTavern?.getContext?.() ?? null;
   } catch {
     return null;
   }
@@ -100,7 +102,7 @@ export function getContext(): STContext | null {
 export function appendChatInput(text: string): boolean {
   try {
     const value = text.trim();
-    const textarea = document.querySelector<HTMLTextAreaElement>('#send_textarea');
+    const textarea = doc.querySelector<HTMLTextAreaElement>('#send_textarea');
     if (!value || !textarea) return false;
 
     const existing = textarea.value;
@@ -114,7 +116,7 @@ export function appendChatInput(text: string): boolean {
     textarea.value = `${existing}${separator}${value}`;
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
 
-    requestAnimationFrame(() => {
+    (host.requestAnimationFrame || requestAnimationFrame)(() => {
       textarea.focus();
       const end = textarea.value.length;
       textarea.setSelectionRange(end, end);

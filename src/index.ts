@@ -1,17 +1,38 @@
-import { createApp, watch } from 'vue';
+import { createApp, watch, type App as VueApp, type WatchStopHandle } from 'vue';
 import App from '@/App.vue';
 import { hydrateSettings } from '@/api/settings';
 import { getContext } from '@/st/context';
+import {
+  host,
+  doc,
+  createHostAbortController,
+  runPreviousRuntimeCleanup,
+  setCurrentRuntime,
+} from '@/st/host';
 import { guardEditableArrowKeys } from '@/st/keyboard';
-import { injectMenuButton, injectWorldDrawerButton, syncWorldDrawerButton } from '@/menu';
-import { syncTopBarButton, initNativeWorldBookInterceptor } from '@/topbar';
-import { syncQuickReplyButton } from '@/quickReply';
+import {
+  injectMenuButton,
+  injectWorldDrawerButton,
+  syncWorldDrawerButton,
+  disposeMenuButtons,
+} from '@/menu';
+import {
+  syncTopBarButton,
+  initNativeWorldBookInterceptor,
+  disposeTopBar,
+} from '@/topbar';
+import { syncQuickReplyButton, disposeQuickReplyButton } from '@/quickReply';
 import { registerPublicInterface } from '@/public/register';
-import { ui } from '@/state/ui';
-import { lorebookState, selectWorldBook, refreshBoundBooks } from '@/state/lorebook';
+import { ui, openApp } from '@/state/ui';
+import {
+  lorebookState,
+  selectWorldBook,
+  refreshBoundBooks,
+  disposeLorebookListeners,
+} from '@/state/lorebook';
 import { lastInternalSaveTime } from '@/api/lorebook';
 import { recordHostActivation } from '@/api/activation';
-import { versionedAssetUrl } from '@/version';
+import { PLUGIN_VERSION, BUILD_HASH, IS_HELPER_MODE, versionedAssetUrl } from '@/version';
 
 // 样式打包
 import '@/styles/base.css';
@@ -37,32 +58,39 @@ const INHERITED_RESET: Record<string, string> = {
   'direction': 'ltr',
 };
 
+let mountedApp: VueApp<Element> | null = null;
+let hostSyncTimer: ReturnType<typeof setTimeout> | null = null;
+let bindReadyTimer: ReturnType<typeof setTimeout> | null = null;
+let runtimeAbort: AbortController | null = null;
+const watchStops: WatchStopHandle[] = [];
+const boundEventHandlers: Array<{ es: any; event: string; handler: (...args: any[]) => void }> = [];
+
 function mount(): void {
-  let host = document.getElementById(HOST_ID);
-  if (!host) {
-    host = document.createElement('div');
-    host.id = HOST_ID;
-    document.body.appendChild(host);
+  let hostEl = doc.getElementById(HOST_ID);
+  if (!hostEl) {
+    hostEl = doc.createElement('div');
+    hostEl.id = HOST_ID;
+    doc.body.appendChild(hostEl);
   }
 
-  host.style.setProperty('display', 'contents', 'important');
+  hostEl.style.setProperty('display', 'contents', 'important');
   for (const [prop, value] of Object.entries(INHERITED_RESET)) {
-    host.style.setProperty(prop, value, 'important');
+    hostEl.style.setProperty(prop, value, 'important');
   }
 
-  const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
+  const shadow = hostEl.shadowRoot ?? hostEl.attachShadow({ mode: 'open' });
   shadow.textContent = '';
-  
+
   // 注入方向键冒泡拦截，保护表单输入不触发 ST 的 Swipe 翻页
   guardEditableArrowKeys(shadow);
 
   // 注入 FontAwesome 样式表进入 Shadow Root，确保图标正常显示
-  const hostLinks = document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]');
+  const hostLinks = doc.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]');
   let injectedFa = false;
   hostLinks.forEach(l => {
     const href = l.getAttribute('href') || l.href;
     if (href && (href.includes('fontawesome') || href.includes('solid') || href.includes('brands'))) {
-      const clone = document.createElement('link');
+      const clone = doc.createElement('link');
       clone.rel = 'stylesheet';
       clone.href = l.href;
       shadow.appendChild(clone);
@@ -72,29 +100,46 @@ function mount(): void {
 
   if (!injectedFa) {
     for (const path of ['/css/fontawesome.min.css', '/css/solid.min.css', '/css/brands.min.css']) {
-      const fallback = document.createElement('link');
+      const fallback = doc.createElement('link');
       fallback.rel = 'stylesheet';
       fallback.href = path;
       shadow.appendChild(fallback);
     }
   }
 
-  // 动态引入样式表到 Shadow Root
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = versionedAssetUrl('./index.css', import.meta.url);
-  shadow.appendChild(link);
+  // 样式注入：酒馆助手单文件模式内联 <style>，原生扩展模式使用带版本号的 <link>
+  if (IS_HELPER_MODE) {
+    const inlineCss = (host as Record<string, any>).__FLUENT_LOREBOOK_INLINE_CSS__ || '';
+    if (inlineCss) {
+      const styleEl = doc.createElement('style');
+      styleEl.id = 'fluent-lorebook-inline-css';
+      styleEl.textContent = inlineCss;
+      shadow.appendChild(styleEl);
+    }
+  } else {
+    const link = doc.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = versionedAssetUrl('./index.css', import.meta.url);
+    shadow.appendChild(link);
+  }
 
-  const container = document.createElement('div');
+  const container = doc.createElement('div');
   shadow.appendChild(container);
 
-  const app = createApp(App);
-  app.mount(container);
+  mountedApp = createApp(App);
+  mountedApp.mount(container);
 
-  $(window).on('pagehide', () => app.unmount());
+  if (runtimeAbort) {
+    host.addEventListener(
+      'pagehide',
+      () => {
+        mountedApp?.unmount();
+        mountedApp = null;
+      },
+      { signal: runtimeAbort.signal },
+    );
+  }
 }
-
-let hostSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
 function syncFromHost(bookName?: string): void {
   if (hostSyncTimer) clearTimeout(hostSyncTimer);
@@ -118,6 +163,12 @@ function syncFromHost(bookName?: string): void {
   }, 150);
 }
 
+function addHostEvent(es: any, event: string, handler: (...args: any[]) => void): void {
+  if (!es || !event) return;
+  es.on(event, handler);
+  boundEventHandlers.push({ es, event, handler });
+}
+
 /**
  * 宿主事件与生命周期管理
  */
@@ -127,93 +178,153 @@ function bindLifecycleEvents(): void {
 
   const { eventSource: es, eventTypes: et } = ctx;
 
-  es.on(et.CHAT_CHANGED, () => {
+  addHostEvent(es, et.CHAT_CHANGED, () => {
     refreshBoundBooks();
-    // 仅在面板已打开、处于列表模式且无未保存脏数据时联动
     if (ui.open && lorebookState.viewMode === 'list' && !lorebookState.isDirty) {
       if (lorebookState.bookScope === 'character' && lorebookState.boundBooks.character.length > 0) {
         if (!lorebookState.boundBooks.character.includes(lorebookState.currentBook)) {
           const remembered = lorebookState.scopeBooks.character;
-          const target = (remembered && lorebookState.boundBooks.character.includes(remembered))
-            ? remembered
-            : lorebookState.boundBooks.character[0];
+          const target =
+            remembered && lorebookState.boundBooks.character.includes(remembered)
+              ? remembered
+              : lorebookState.boundBooks.character[0];
           void selectWorldBook(target);
         }
       } else if (lorebookState.bookScope === 'chat' && lorebookState.boundBooks.chat.length > 0) {
         if (!lorebookState.boundBooks.chat.includes(lorebookState.currentBook)) {
           const remembered = lorebookState.scopeBooks.chat;
-          const target = (remembered && lorebookState.boundBooks.chat.includes(remembered))
-            ? remembered
-            : lorebookState.boundBooks.chat[0];
+          const target =
+            remembered && lorebookState.boundBooks.chat.includes(remembered)
+              ? remembered
+              : lorebookState.boundBooks.chat[0];
           void selectWorldBook(target);
         }
       }
     }
   });
 
-  es.on(et.USER_MESSAGE_RENDERED, () => {
-    console.log('[MyExtension] 用户消息已渲染');
-  });
-
-  es.on(et.CHARACTER_MESSAGE_RENDERED, () => {
-    console.log('[MyExtension] 角色消息已渲染');
-  });
-
-  es.on(et.WORLDINFO_UPDATED, (bookName: string) => {
+  addHostEvent(es, et.WORLDINFO_UPDATED, (bookName: string) => {
     syncFromHost(bookName);
   });
 
   const wiActivatedEvent = (et as Record<string, string>).WORLD_INFO_ACTIVATED || 'world_info_activated';
-  es.on(wiActivatedEvent, (entries: unknown) => {
+  addHostEvent(es, wiActivatedEvent, (entries: unknown) => {
     const batch = recordHostActivation(entries);
     lorebookState.lastActivationBatch = batch;
   });
 
   if (et.WORLDINFO_SETTINGS_UPDATED) {
-    es.on(et.WORLDINFO_SETTINGS_UPDATED, () => {
+    addHostEvent(es, et.WORLDINFO_SETTINGS_UPDATED, () => {
       refreshBoundBooks();
     });
   }
 
   if (et.CHARACTER_EDITED) {
-    es.on(et.CHARACTER_EDITED, () => {
+    addHostEvent(es, et.CHARACTER_EDITED, () => {
       refreshBoundBooks();
     });
   }
 }
 
 function bindWhenReady(attempt = 0): void {
-  if (window.SillyTavern?.getContext) {
+  if (runtimeAbort?.signal.aborted) return;
+  if (host.SillyTavern?.getContext) {
     try {
-      console.log('[MyExtension] 宿主环境已就绪，开始初始化');
       hydrateSettings();
       void registerPublicInterface();
       bindLifecycleEvents();
-      console.log('[MyExtension] 初始化完成');
     } catch (e) {
-      console.error('[MyExtension] 初始化异常', e);
+      console.error('[FluentLorebook] 初始化异常', e);
     }
     return;
   }
   if (attempt > 40) return;
-  setTimeout(() => bindWhenReady(attempt + 1), 500);
+  bindReadyTimer = setTimeout(() => bindWhenReady(attempt + 1), 500);
 }
 
-// 启动入口
-$(() => {
+function cleanup(): void {
+  if (hostSyncTimer) {
+    clearTimeout(hostSyncTimer);
+    hostSyncTimer = null;
+  }
+  if (bindReadyTimer) {
+    clearTimeout(bindReadyTimer);
+    bindReadyTimer = null;
+  }
+  while (watchStops.length > 0) {
+    try {
+      watchStops.pop()?.();
+    } catch {
+      /* ignore */
+    }
+  }
+  while (boundEventHandlers.length > 0) {
+    const item = boundEventHandlers.pop();
+    try {
+      item?.es?.off?.(item.event, item.handler);
+      item?.es?.removeListener?.(item.event, item.handler);
+    } catch {
+      /* ignore */
+    }
+  }
+  runtimeAbort?.abort();
+  runtimeAbort = null;
+
+  disposeLorebookListeners();
+  disposeTopBar();
+  disposeMenuButtons();
+  disposeQuickReplyButton();
+
+  if (mountedApp) {
+    try {
+      mountedApp.unmount();
+    } catch {
+      /* ignore */
+    }
+    mountedApp = null;
+  }
+
+  doc.getElementById(HOST_ID)?.remove();
+}
+
+function bootstrap(): void {
+  // 热重载幂等清理：先卸载旧实例再挂载新实例
+  const { wasOpen } = runPreviousRuntimeCleanup();
+  runtimeAbort = createHostAbortController();
+
+  setCurrentRuntime({
+    version: PLUGIN_VERSION,
+    buildHash: BUILD_HASH,
+    get wasOpen() {
+      return ui.open;
+    },
+    cleanup,
+  });
+
   mount();
   injectMenuButton('流畅世界书');
   injectWorldDrawerButton();
   syncWorldDrawerButton(ui.showWorldDrawerBtn);
-  watch(() => ui.showWorldDrawerBtn, on => syncWorldDrawerButton(on));
+  watchStops.push(watch(() => ui.showWorldDrawerBtn, on => syncWorldDrawerButton(on)));
 
   syncTopBarButton(ui.showTopBar, '流畅世界书');
-  watch(() => ui.showTopBar, on => syncTopBarButton(on, '流畅世界书'));
+  watchStops.push(watch(() => ui.showTopBar, on => syncTopBarButton(on, '流畅世界书')));
 
   initNativeWorldBookInterceptor(() => ui.replaceNativeWorldBook);
 
   syncQuickReplyButton(ui.showQuickReply, '流畅世界书');
-  watch(() => ui.showQuickReply, on => syncQuickReplyButton(on, '流畅世界书'));
+  watchStops.push(watch(() => ui.showQuickReply, on => syncQuickReplyButton(on, '流畅世界书')));
 
   bindWhenReady();
-});
+
+  // 热更新前若面板处于打开状态，重载后自动无感恢复
+  if (wasOpen) {
+    openApp();
+  }
+}
+
+if (doc.readyState === 'loading') {
+  doc.addEventListener('DOMContentLoaded', bootstrap, { once: true });
+} else {
+  bootstrap();
+}

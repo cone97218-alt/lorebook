@@ -1,4 +1,29 @@
 import { getContext } from '@/st/context';
+import { host, doc, hostFetch, hostDynamicImport } from '@/st/host';
+
+/**
+ * 滑动窗口并发池：避免 chunked Promise.all 中单个大文件阻塞整批队列
+ */
+export async function runWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.max(1, Math.min(concurrency, items.length));
+
+  const runners = Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const current = nextIndex++;
+      if (current >= items.length) break;
+      results[current] = await worker(items[current], current);
+    }
+  });
+
+  await Promise.all(runners);
+  return results;
+}
 
 export interface WorldInfoEntry {
   uid: number;
@@ -70,8 +95,7 @@ export async function getHostWorldInfo(): Promise<any> {
   if (hostWIModulePromise) return hostWIModulePromise;
   hostWIModulePromise = (async () => {
     try {
-      const dynamicImport = new Function('url', 'return import(url)');
-      const mod = await dynamicImport('/scripts/world-info.js');
+      const mod = await hostDynamicImport('/scripts/world-info.js');
       cachedHostWI = mod;
       return mod;
     } catch (err) {
@@ -107,7 +131,7 @@ export async function getCachedWorldBookData(name: string): Promise<WorldInfoDat
 export function setCachedWorldBookData(name: string, data: WorldInfoData): void {
   if (!name || !data) return;
   try {
-    const hostWI = (window as any).SillyTavern?.getContext?.()?.worldInfo;
+    const hostWI = host.SillyTavern?.getContext?.()?.worldInfo;
     if (hostWI?.worldInfoCache?.set) {
       hostWI.worldInfoCache.set(name, JSON.parse(JSON.stringify(data)));
     }
@@ -118,7 +142,7 @@ export function setCachedWorldBookData(name: string, data: WorldInfoData): void 
 
 export function invalidateWorldBookCache(name?: string): void {
   try {
-    const hostWI = (window as any).SillyTavern?.getContext?.()?.worldInfo;
+    const hostWI = host.SillyTavern?.getContext?.()?.worldInfo;
     if (name) {
       hostWI?.worldInfoCache?.delete?.(name);
     } else {
@@ -153,7 +177,7 @@ export async function fetchWorldBookList(force = false): Promise<string[]> {
   }
 
   try {
-    const res = await fetch('/api/worldinfo/list', {
+    const res = await hostFetch('/api/worldinfo/list', {
       method: 'POST',
       headers: getHeaders(),
       body: JSON.stringify({}),
@@ -176,7 +200,7 @@ export async function fetchWorldBookList(force = false): Promise<string[]> {
 
   // 降级回退：通过 /api/settings/get 获取
   try {
-    const res = await fetch('/api/settings/get', {
+    const res = await hostFetch('/api/settings/get', {
       method: 'POST',
       headers: getHeaders(),
       body: JSON.stringify({}),
@@ -224,7 +248,7 @@ export async function fetchWorldBookData(name: string, force = false): Promise<W
   }
 
   try {
-    const res = await fetch('/api/worldinfo/get', {
+    const res = await hostFetch('/api/worldinfo/get', {
       method: 'POST',
       headers: getHeaders(),
       body: JSON.stringify({ name }),
@@ -254,6 +278,41 @@ export async function fetchWorldBookData(name: string, force = false): Promise<W
   }
 }
 
+/**
+ * 极速读取单本世界书的原始 JSON 字符串（专用于导出，避免多余的 JSON.parse / 深拷贝开销）
+ */
+export async function fetchWorldBookRawJson(name: string): Promise<string | null> {
+  if (!name) return null;
+  try {
+    const hostWI = await getHostWorldInfo();
+    if (hostWI?.worldInfoCache?.has?.(name)) {
+      const cached = hostWI.worldInfoCache.get(name);
+      if (cached && typeof cached === 'object' && cached.entries && typeof cached.entries === 'object') {
+        return JSON.stringify(cached, null, 2);
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+
+  try {
+    const res = await hostFetch('/api/worldinfo/get', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ name }),
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const text = await res.text();
+    const trimmed = text.trim();
+    if (!trimmed.startsWith('{')) return null;
+    return trimmed;
+  } catch (err) {
+    console.error(`[Lorebook] Failed to fetch raw worldbook JSON: ${name}`, err);
+    return null;
+  }
+}
+
 export let lastInternalSaveTime = 0;
 
 /**
@@ -267,7 +326,7 @@ export let lastInternalSaveTime = 0;
 export async function saveWorldBookData(
   name: string,
   data: WorldInfoData,
-  options?: { skipHostNotify?: boolean },
+  options?: { skipHostNotify?: boolean; alreadyPlain?: boolean; skipSort?: boolean },
 ): Promise<boolean> {
   if (!name || !data) return false;
   lastInternalSaveTime = Date.now();
@@ -276,15 +335,19 @@ export async function saveWorldBookData(
     const hostWI = await getHostWorldInfo();
 
     // 核心关键：将 Vue 3 的 Reactive Proxy 彻底转为纯净的 Plain JS Object
-    // 否则 SillyTavern 的 StructuredCloneMap.get(key) 会触发 structuredClone(Proxy) 导致 DataCloneError
-    const cleanData: WorldInfoData = JSON.parse(JSON.stringify(data));
+    // 若调用方已明确构造纯对象（如批量导入），直接复用跳过多余深拷贝
+    const cleanData: WorldInfoData = options?.alreadyPlain ? data : JSON.parse(JSON.stringify(data));
+    const bodyStr = JSON.stringify({ name, data: cleanData });
 
-    // 1. 直接向后端提交保存，带 keepalive 确保即使用户关闭窗口/切后台也能稳定完成网络传输
-    const res = await fetch('/api/worldinfo/edit', {
+    // 注意：Chromium 对 keepalive 请求有 64KB 硬上限，超大会直接抛 Failed to fetch
+    const useKeepalive = !options?.skipHostNotify && bodyStr.length < 60000;
+
+    // 1. 直接向后端提交保存
+    const res = await hostFetch('/api/worldinfo/edit', {
       method: 'POST',
       headers: getHeaders(),
-      body: JSON.stringify({ name, data: cleanData }),
-      keepalive: true,
+      body: bodyStr,
+      ...(useKeepalive ? { keepalive: true } : {}),
       cache: 'no-store',
     });
     if (!res.ok) {
@@ -302,7 +365,9 @@ export async function saveWorldBookData(
     }
     if (Array.isArray(hostWI?.world_names) && !hostWI.world_names.includes(name)) {
       hostWI.world_names.push(name);
-      hostWI.world_names.sort((a: string, b: string) => a.localeCompare(b));
+      if (!options?.skipSort) {
+        hostWI.world_names.sort((a: string, b: string) => a.localeCompare(b));
+      }
     }
 
     if (!options?.skipHostNotify) {
@@ -391,14 +456,18 @@ export async function syncHostWorldInfoList(): Promise<string[]> {
  * 删除世界书并快速清理内存与原生状态
  * 直接请求 /api/worldinfo/delete 并做内存清理，避免调用原生 deleteWorldInfo 导致每删一本书都触发全量 settings 拉取和原生编辑器重绘
  */
-export async function deleteWorldBook(name: string, syncHost = true): Promise<boolean> {
+export async function deleteWorldBook(
+  name: string,
+  syncHost = true,
+  options?: { skipDomUpdate?: boolean; skipArrayCleanup?: boolean },
+): Promise<boolean> {
   if (!name) return false;
   try {
     const ctx = getContext();
     const hostWI = await getHostWorldInfo();
 
     // 1. 直接调用后端删除接口（最快、无多余副作用）
-    const res = await fetch('/api/worldinfo/delete', {
+    const res = await hostFetch('/api/worldinfo/delete', {
       method: 'POST',
       headers: getHeaders(),
       body: JSON.stringify({ name }),
@@ -415,37 +484,41 @@ export async function deleteWorldBook(name: string, syncHost = true): Promise<bo
       }
     }
 
-    if (Array.isArray(hostWI?.world_names)) {
-      const wIdx = hostWI.world_names.indexOf(name);
-      if (wIdx !== -1) {
-        hostWI.world_names.splice(wIdx, 1);
+    if (!options?.skipArrayCleanup) {
+      if (Array.isArray(hostWI?.world_names)) {
+        const wIdx = hostWI.world_names.indexOf(name);
+        if (wIdx !== -1) {
+          hostWI.world_names.splice(wIdx, 1);
+        }
       }
-    }
 
-    // 3. 从全局已选原生列表中移除
-    if (Array.isArray(hostWI?.selected_world_info)) {
-      const idx = hostWI.selected_world_info.indexOf(name);
-      if (idx !== -1) {
-        hostWI.selected_world_info.splice(idx, 1);
-        if (typeof hostWI?.saveSettingsDebounced === 'function') {
-          hostWI.saveSettingsDebounced();
-        } else if (typeof ctx?.saveSettingsDebounced === 'function') {
-          ctx.saveSettingsDebounced();
+      // 3. 从全局已选原生列表中移除
+      if (Array.isArray(hostWI?.selected_world_info)) {
+        const idx = hostWI.selected_world_info.indexOf(name);
+        if (idx !== -1) {
+          hostWI.selected_world_info.splice(idx, 1);
+          if (typeof hostWI?.saveSettingsDebounced === 'function') {
+            hostWI.saveSettingsDebounced();
+          } else if (typeof ctx?.saveSettingsDebounced === 'function') {
+            ctx.saveSettingsDebounced();
+          }
         }
       }
     }
 
-    // 4. 轻量移除原生 DOM 中的对应 <option>（不触发重型原生编辑器重绘）
-    try {
-      document
-        .querySelectorAll<HTMLOptionElement>('#world_info option, #world_editor_select option, #character_world option')
-        .forEach(el => {
-          if ((el.textContent || '').trim() === name || el.value === name) {
-            el.remove();
-          }
-        });
-    } catch {
-      /* ignore */
+    // 4. 轻量移除原生 DOM 中的对应 <option>（批量模式跳过，结束后一次性单遍清理）
+    if (!options?.skipDomUpdate) {
+      try {
+        doc
+          .querySelectorAll<HTMLOptionElement>('#world_info option, #world_editor_select option, #character_world option')
+          .forEach(el => {
+            if ((el.textContent || '').trim() === name || el.value === name) {
+              el.remove();
+            }
+          });
+      } catch {
+        /* ignore */
+      }
     }
 
     // 5. 异步通知宿主同步列表（不阻塞当前 UI 响应）
@@ -461,33 +534,70 @@ export async function deleteWorldBook(name: string, syncHost = true): Promise<bo
 }
 
 /**
- * 批量删除多本世界书（并发请求后端，整体完成后后台统一同步一次宿主列表）
+ * 批量删除多本世界书（滑动窗口 8 并发请求后端，结束后单遍清理内存与 DOM，零重复遍历）
  */
-export async function batchDeleteWorldBooks(names: string[]): Promise<{ success: number; failed: number; deletedNames: string[] }> {
+export async function batchDeleteWorldBooks(
+  names: string[],
+  onProgress?: (done: number, total: number) => void,
+): Promise<{ success: number; failed: number; deletedNames: string[] }> {
   let success = 0;
   let failed = 0;
+  let completed = 0;
   const deletedNames: string[] = [];
-  const CONCURRENCY = 8;
+  const total = names.length;
 
-  for (let i = 0; i < names.length; i += CONCURRENCY) {
-    const chunk = names.slice(i, i + CONCURRENCY);
-    const results = await Promise.all(
-      chunk.map(async name => {
-        const ok = await deleteWorldBook(name, false);
-        return { name, ok };
-      }),
-    );
-    for (const r of results) {
-      if (r.ok) {
-        success++;
-        deletedNames.push(r.name);
-      } else {
-        failed++;
-      }
+  await runWithConcurrency(names, 8, async name => {
+    const ok = await deleteWorldBook(name, false, { skipDomUpdate: true, skipArrayCleanup: true });
+    completed++;
+    if (ok) {
+      success++;
+      deletedNames.push(name);
+    } else {
+      failed++;
     }
-  }
+    onProgress?.(completed, total);
+  });
 
   if (success > 0) {
+    const deletedSet = new Set(deletedNames);
+    const ctx = getContext();
+    const hostWI = await getHostWorldInfo();
+
+    // 单遍过滤宿主数组
+    if (Array.isArray(hostWI?.world_names)) {
+      const remaining = hostWI.world_names.filter((n: string) => !deletedSet.has(n));
+      hostWI.world_names.length = 0;
+      hostWI.world_names.push(...remaining);
+    }
+
+    if (Array.isArray(hostWI?.selected_world_info)) {
+      const beforeLen = hostWI.selected_world_info.length;
+      const remainingSel = hostWI.selected_world_info.filter((n: string) => !deletedSet.has(n));
+      if (remainingSel.length !== beforeLen) {
+        hostWI.selected_world_info.length = 0;
+        hostWI.selected_world_info.push(...remainingSel);
+        if (typeof hostWI?.saveSettingsDebounced === 'function') {
+          hostWI.saveSettingsDebounced();
+        } else if (typeof ctx?.saveSettingsDebounced === 'function') {
+          ctx.saveSettingsDebounced();
+        }
+      }
+    }
+
+    // 单遍清理原生 DOM <option>
+    try {
+      doc
+        .querySelectorAll<HTMLOptionElement>('#world_info option, #world_editor_select option, #character_world option')
+        .forEach(el => {
+          const txt = (el.textContent || '').trim();
+          if (deletedSet.has(txt) || deletedSet.has(el.value)) {
+            el.remove();
+          }
+        });
+    } catch {
+      /* ignore */
+    }
+
     void syncHostWorldInfoList();
   }
   return { success, failed, deletedNames };
@@ -633,7 +743,7 @@ export function normalizeWorldBookData(raw: any, hostWI?: any): WorldInfoData | 
 export async function importWorldBookFromJson(
   name: string,
   content: string | object,
-  options?: { skipHostNotify?: boolean },
+  options?: { skipHostNotify?: boolean; skipSort?: boolean },
 ): Promise<boolean> {
   const cleanName = name.trim();
   if (!cleanName) return false;
@@ -657,7 +767,7 @@ export async function importWorldBookFromJson(
     return false;
   }
 
-  return saveWorldBookData(cleanName, normalizedData, options);
+  return saveWorldBookData(cleanName, normalizedData, { ...options, alreadyPlain: true });
 }
 
 /**
@@ -728,7 +838,7 @@ export function getBoundWorldBooks(): BoundWorldBooks {
       const charLore =
         cachedHostWI?.world_info?.charLore ||
         ctx.world_info?.charLore ||
-        (window as any).world_info?.charLore;
+        host.world_info?.charLore;
       if (Array.isArray(charLore)) {
         const extra = charLore.find(
           (e: any) =>
@@ -775,15 +885,15 @@ export function getBoundWorldBooks(): BoundWorldBooks {
       cachedHostWI?.selected_world_info ||
       cachedHostWI?.world_info?.globalSelect ||
       ctx.world_info?.globalSelect ||
-      (window as any).world_info?.globalSelect ||
-      (window as any).selected_world_info;
+      host.world_info?.globalSelect ||
+      host.selected_world_info;
     if (Array.isArray(globalSelect)) {
       for (const b of globalSelect) {
         if (typeof b === 'string' && b && !result.global.includes(b)) result.global.push(b);
       }
     } else {
       // DOM 回退探测
-      const checkedOpts = document.querySelectorAll<HTMLOptionElement>('#world_info option:checked');
+      const checkedOpts = doc.querySelectorAll<HTMLOptionElement>('#world_info option:checked');
       checkedOpts.forEach(opt => {
         const name = (opt.textContent || opt.text || '').trim();
         if (name && !result.global.includes(name)) {
@@ -826,7 +936,7 @@ export async function setCharacterPrimaryWorldBook(bookName: string, bind?: bool
     if (typeof ctx.writeExtensionField === 'function') {
       await ctx.writeExtensionField(chid, 'world', targetWorld);
     } else {
-      const res = await fetch('/api/characters/merge-attributes', {
+      const res = await hostFetch('/api/characters/merge-attributes', {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify({
@@ -1011,7 +1121,7 @@ export async function setGlobalWorldBook(bookName: string, bind?: boolean): Prom
     // 1. 同步更新酒馆原生 DOM #world_info 选项选中态
     let domUpdated = false;
     try {
-      const worldSelect = document.querySelector<HTMLSelectElement>('#world_info');
+      const worldSelect = doc.querySelector<HTMLSelectElement>('#world_info');
       if (worldSelect) {
         Array.from(worldSelect.options).forEach(opt => {
           const text = (opt.textContent || opt.text || '').trim();
