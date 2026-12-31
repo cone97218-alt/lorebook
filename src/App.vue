@@ -4,6 +4,8 @@ import { closeApp, lastOpenedAt, modalHost, ui } from '@/state/ui';
 import { getPage, PAGES } from '@/pages/registry';
 import { resolveStThemeVars } from '@/st/themeSync';
 import FloatingOrb from '@/components/FloatingOrb.vue';
+import ToastLayer from '@/components/ToastLayer.vue';
+import CardLoreUpdateModal from '@/components/CardLoreUpdateModal.vue';
 
 const stThemeStyle = ref<Record<string, string>>({});
 let themeObserver: MutationObserver | null = null;
@@ -157,6 +159,12 @@ const windowStyle = computed(() => {
   >
     <!-- 弹窗 Teleport 挂载容器 -->
     <div ref="modalHost"></div>
+
+    <!-- 角色卡更新世界书：差异对比与合并弹窗（面板未打开时也可弹出） -->
+    <CardLoreUpdateModal />
+
+    <!-- 全局轻量 Toast 层 -->
+    <ToastLayer />
 
     <!-- 贴边悬浮球 -->
     <FloatingOrb v-if="ui.showOrb" />

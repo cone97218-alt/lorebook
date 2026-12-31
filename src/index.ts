@@ -30,6 +30,7 @@ import {
   disposeLorebookListeners,
 } from '@/state/lorebook';
 import { lastInternalSaveTime } from '@/api/lorebook';
+import { initCardLoreTakeover, disposeCardLoreTakeover } from '@/api/cardLoreTakeover';
 import { recordHostActivation } from '@/api/activation';
 import { PLUGIN_VERSION, BUILD_HASH, IS_HELPER_MODE, versionedAssetUrl } from '@/version';
 
@@ -231,6 +232,8 @@ function bindWhenReady(attempt = 0): void {
     try {
       hydrateSettings();
       bindLifecycleEvents();
+      // 接管角色卡更新世界书：原生弹窗 + 酒馆助手静默覆盖
+      void initCardLoreTakeover();
     } catch (e) {
       console.error('[FluentLorebook] 初始化异常', e);
     }
@@ -268,6 +271,7 @@ function cleanup(): void {
   runtimeAbort?.abort();
   runtimeAbort = null;
 
+  disposeCardLoreTakeover();
   disposeLorebookListeners();
   disposeTopBar();
   disposeMenuButtons();

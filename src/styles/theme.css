@@ -9,6 +9,20 @@
   --flb-radius-sm: 8px;
 
   --flb-win-max-w: 1200px;
+
+  /* 语义柔色：莫兰迪低饱和，浅色/深色主题通用（避免刺眼的纯蓝纯绿） */
+  --flb-tone-ok: #7ea08c;
+  --flb-tone-warn: #c29a6b;
+  --flb-tone-danger: #c28282;
+  --flb-tone-info: var(--flb-accent);
+  --flb-tone-ok-soft: color-mix(in srgb, #7ea08c 16%, transparent);
+  --flb-tone-warn-soft: color-mix(in srgb, #c29a6b 18%, transparent);
+  --flb-tone-danger-soft: color-mix(in srgb, #c28282 16%, transparent);
+  --flb-tone-info-soft: color-mix(in srgb, var(--flb-accent) 14%, transparent);
+  --flb-diff-add-bg: color-mix(in srgb, #7ea08c 20%, transparent);
+  --flb-diff-add-mark: #7ea08c;
+  --flb-diff-del-bg: color-mix(in srgb, #c28282 18%, transparent);
+  --flb-diff-del-mark: #c28282;
 }
 
 /* ================= 1. 莫兰迪·静谧雾灰 (Muted Slate - 默认高级暗灰) ================= */

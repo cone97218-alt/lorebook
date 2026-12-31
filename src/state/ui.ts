@@ -64,6 +64,8 @@ export interface UiState {
   batchPinnedActions: BatchActionId[];
   showVectorized: boolean;
   replaceNativeWorldBook: boolean;
+  cardLoreTakeover: boolean;
+  cardLoreAutoBackup: boolean;
 }
 
 import { hostStorage } from '@/st/host';
@@ -111,6 +113,8 @@ export const ui = reactive<UiState>({
   batchPinnedActions: extensionSettings.batchPinnedActions,
   showVectorized: extensionSettings.showVectorized,
   replaceNativeWorldBook: extensionSettings.replaceNativeWorldBook,
+  cardLoreTakeover: extensionSettings.cardLoreTakeover,
+  cardLoreAutoBackup: extensionSettings.cardLoreAutoBackup,
 });
 
 onSettingsReady(() => {
@@ -144,6 +148,8 @@ onSettingsReady(() => {
   ui.batchPinnedActions = [...extensionSettings.batchPinnedActions];
   ui.showVectorized = extensionSettings.showVectorized;
   ui.replaceNativeWorldBook = extensionSettings.replaceNativeWorldBook;
+  ui.cardLoreTakeover = extensionSettings.cardLoreTakeover;
+  ui.cardLoreAutoBackup = extensionSettings.cardLoreAutoBackup;
 });
 
 watch(
@@ -178,6 +184,8 @@ watch(
     JSON.stringify(ui.batchPinnedActions),
     ui.showVectorized,
     ui.replaceNativeWorldBook,
+    ui.cardLoreTakeover,
+    ui.cardLoreAutoBackup,
   ],
   () => {
     extensionSettings.theme = ui.theme;
@@ -210,6 +218,8 @@ watch(
     extensionSettings.batchPinnedActions = [...ui.batchPinnedActions];
     extensionSettings.showVectorized = ui.showVectorized;
     extensionSettings.replaceNativeWorldBook = ui.replaceNativeWorldBook;
+    extensionSettings.cardLoreTakeover = ui.cardLoreTakeover;
+    extensionSettings.cardLoreAutoBackup = ui.cardLoreAutoBackup;
   },
   { deep: true },
 );

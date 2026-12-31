@@ -49,6 +49,7 @@ const openSections = ref({
   sync: false,
   detail: false,
   editor: false,
+  guard: false,
   entrances: false,
   tutorial: false,
 });
@@ -626,6 +627,35 @@ const iconGuides = [
               <i class="fa-solid fa-plus"></i>
             </button>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 折叠组 4.5：角色卡更新保护 -->
+    <div class="accordion-card">
+      <header class="accordion-head" @click="toggleSection('guard')">
+        <div class="head-title">
+          <i class="fa-solid fa-shield-halved group-icon"></i>
+          <span>角色卡更新保护</span>
+        </div>
+        <i :class="openSections.guard ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down'" class="chevron-icon"></i>
+      </header>
+
+      <div v-show="openSections.guard" class="accordion-content">
+        <div class="switch-row">
+          <div class="switch-info">
+            <span class="switch-title">更新世界书前对比合并</span>
+            <span class="switch-desc">替换/更新角色卡触发覆盖世界书时，先弹出差异对比，可逐条选择保留旧版或采用新版，并接管原生弹窗</span>
+          </div>
+          <input v-model="ui.cardLoreTakeover" type="checkbox" class="toggle-checkbox" />
+        </div>
+
+        <div class="switch-row">
+          <div class="switch-info">
+            <span class="switch-title">更新前自动备份旧版</span>
+            <span class="switch-desc">覆盖或恢复前把旧版世界书整本存入本地备份，可在世界书菜单「版本备份」中一键恢复</span>
+          </div>
+          <input v-model="ui.cardLoreAutoBackup" type="checkbox" class="toggle-checkbox" />
         </div>
       </div>
     </div>

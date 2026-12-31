@@ -124,6 +124,10 @@ export interface ExtensionSettings {
   editorNavMode: EditorNavMode;
   batchPinnedActions: BatchActionId[];
   replaceNativeWorldBook: boolean;
+  /** 角色卡更新世界书时接管原生覆盖，弹出差异对比与合并 */
+  cardLoreTakeover: boolean;
+  /** 覆盖/恢复前自动整本备份旧版世界书 */
+  cardLoreAutoBackup: boolean;
 }
 
 const SETTINGS_KEY = 'st_fluent_lorebook_settings';
@@ -161,6 +165,8 @@ export function defaultSettings(): ExtensionSettings {
     editorNavMode: 'accessories',
     batchPinnedActions: [...DEFAULT_BATCH_PINNED_ACTIONS],
     replaceNativeWorldBook: false,
+    cardLoreTakeover: true,
+    cardLoreAutoBackup: true,
   };
 }
 
@@ -246,6 +252,8 @@ function normalize(raw: unknown): ExtensionSettings {
       : d.editorNavMode,
     batchPinnedActions,
     replaceNativeWorldBook: typeof obj.replaceNativeWorldBook === 'boolean' ? obj.replaceNativeWorldBook : d.replaceNativeWorldBook,
+    cardLoreTakeover: typeof obj.cardLoreTakeover === 'boolean' ? obj.cardLoreTakeover : d.cardLoreTakeover,
+    cardLoreAutoBackup: typeof obj.cardLoreAutoBackup === 'boolean' ? obj.cardLoreAutoBackup : d.cardLoreAutoBackup,
   };
 }
 

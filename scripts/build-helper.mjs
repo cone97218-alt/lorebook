@@ -13,7 +13,9 @@ const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8
 const version = pkg.version || '1.0.0';
 
 function run(cmd, args) {
-  execFileSync(cmd, args, {
+  // Windows 下 shell 模式不会自动为含空格路径加引号，这里手动补齐
+  const safeArgs = args.map(arg => (/\s/.test(arg) ? `"${arg}"` : arg));
+  execFileSync(cmd, safeArgs, {
     cwd: rootDir,
     stdio: 'inherit',
     shell: process.platform === 'win32',

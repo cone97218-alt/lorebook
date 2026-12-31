@@ -52,6 +52,8 @@ import {
 } from '@/state/ui';
 import { toast } from '@/st/toast';
 import { getHelperLoader } from '@/st/host';
+import { createBookBackup } from '@/api/bookBackups';
+import { openCardLoreUpdateManual } from '@/state/cardLoreUpdate';
 import SnapshotsTab from './components/SnapshotsTab.vue';
 import MonitorTab from './components/MonitorTab.vue';
 import BatchBookModal from './components/BatchBookModal.vue';
@@ -59,6 +61,7 @@ import HistoryModal from './components/HistoryModal.vue';
 import BookBindMenu from './components/BookBindMenu.vue';
 import GlobalReplaceModal from './components/GlobalReplaceModal.vue';
 import BatchOrderPosModals from './components/BatchOrderPosModals.vue';
+import BackupModal from '@/components/BackupModal.vue';
 
 const showNewBookModal = ref(false);
 const newBookName = ref('');
@@ -84,6 +87,7 @@ const importJsonText = ref('');
 const fileInputRef = ref<HTMLInputElement | null>(null);
 
 const showHistoryModal = ref(false);
+const showBackupModal = ref(false);
 const showBatchBookModal = ref(false);
 const batchBookTab = ref<'export' | 'import' | 'delete'>('export');
 const isExportingCurrent = ref(false);
@@ -218,6 +222,23 @@ function handleTouchEnd(e: TouchEvent) {
 function openBatchBookModal(tab: 'export' | 'import' | 'delete' = 'export') {
   batchBookTab.value = tab;
   showBatchBookModal.value = true;
+}
+
+function handleManualBackup() {
+  showBookToolsMenu.value = false;
+  const name = lorebookState.currentBook;
+  if (!name || !lorebookState.bookData) {
+    toast('当前没有可备份的世界书', 'warning');
+    return;
+  }
+  const bk = createBookBackup(name, lorebookState.bookData, { reason: 'manual' });
+  if (bk) toast(`已备份《${name}》当前版本（${bk.entryCount} 个条目）`, 'success');
+  else toast('备份失败', 'error');
+}
+
+function handleCompareWithCard() {
+  showBookToolsMenu.value = false;
+  void openCardLoreUpdateManual();
 }
 
 async function handleRefreshAndCheckUpdate() {
@@ -750,6 +771,33 @@ function onGroupTouchEnd() {
             >
               <i class="fa-solid fa-repeat"></i>
               <span>查找替换</span>
+            </button>
+
+            <button
+              v-if="lorebookState.currentBook"
+              class="book-tools-menu-item"
+              @click="handleCompareWithCard"
+            >
+              <i class="fa-solid fa-code-compare"></i>
+              <span>与角色卡内嵌书对比</span>
+            </button>
+
+            <button
+              v-if="lorebookState.currentBook"
+              class="book-tools-menu-item"
+              @click="handleManualBackup"
+            >
+              <i class="fa-solid fa-shield-halved"></i>
+              <span>手动备份当前</span>
+            </button>
+
+            <button
+              v-if="lorebookState.currentBook"
+              class="book-tools-menu-item"
+              @click="showBackupModal = true; showBookToolsMenu = false"
+            >
+              <i class="fa-solid fa-clock-rotate-left"></i>
+              <span>版本备份</span>
             </button>
 
             <button
@@ -1618,6 +1666,11 @@ function onGroupTouchEnd() {
 
     <!-- 独立弹窗组件：操作日志 / 批量管理世界书 -->
     <HistoryModal :open="showHistoryModal" @close="showHistoryModal = false" />
+    <BackupModal
+      :open="showBackupModal"
+      :book-name="lorebookState.currentBook"
+      @close="showBackupModal = false"
+    />
     <BatchBookModal
       :open="showBatchBookModal"
       :initial-tab="batchBookTab"
