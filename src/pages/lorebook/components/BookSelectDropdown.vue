@@ -49,8 +49,13 @@ function scrollCurrentIntoView(): void {
   const container = listRef.value;
   if (!container) return;
   const el = container.querySelector<HTMLElement>('.bsd-item.active');
-  if (el && typeof el.scrollIntoView === 'function') {
-    el.scrollIntoView({ block: 'nearest' });
+  if (!el) return;
+  const cRect = container.getBoundingClientRect();
+  const eRect = el.getBoundingClientRect();
+  if (eRect.top < cRect.top) {
+    container.scrollTop -= cRect.top - eRect.top + 8;
+  } else if (eRect.bottom > cRect.bottom) {
+    container.scrollTop += eRect.bottom - cRect.bottom + 8;
   }
 }
 
@@ -96,6 +101,7 @@ watch(
       :disabled="disabled"
       :aria-expanded="open"
       aria-haspopup="listbox"
+      :title="modelValue || '选择世界书'"
       @click="toggleOpen"
     >
       <i
@@ -259,6 +265,7 @@ watch(
   border-radius: 14px;
   box-shadow: var(--flb-shadow);
   animation: bsd-pop 0.16s ease;
+  contain: layout style;
 }
 
 @keyframes bsd-pop {
@@ -336,19 +343,13 @@ watch(
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   gap: 2px;
   padding-right: 2px;
-}
-
-.bsd-list::-webkit-scrollbar {
-  width: 4px;
-}
-
-.bsd-list::-webkit-scrollbar-thumb {
-  background: var(--flb-line-strong);
-  border-radius: 2px;
+  contain: layout style;
+  will-change: scroll-position;
 }
 
 .bsd-empty {
@@ -372,6 +373,7 @@ watch(
   justify-content: space-between;
   gap: 8px;
   width: 100%;
+  flex-shrink: 0;
   min-height: 38px;
   padding: 7px 10px;
   border: none;
@@ -380,13 +382,25 @@ watch(
   color: var(--flb-ink);
   font-size: 13px;
   font-family: inherit;
+  line-height: 1.45;
   text-align: left;
   cursor: pointer;
-  transition: background 0.12s, color 0.12s;
   -webkit-tap-highlight-color: transparent;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 40px;
 }
 
-.bsd-item:hover {
+@media (hover: hover) {
+  .bsd-item {
+    transition: background 0.12s, color 0.12s;
+  }
+
+  .bsd-item:hover {
+    background: var(--flb-surface-2);
+  }
+}
+
+.bsd-item:active {
   background: var(--flb-surface-2);
 }
 
@@ -399,14 +413,15 @@ watch(
 .bsd-item-name {
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .bsd-item-check {
   flex-shrink: 0;
   font-size: 11px;
+  margin-top: 1px;
 }
 
 @media (max-width: 640px) {

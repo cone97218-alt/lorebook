@@ -609,7 +609,7 @@ function onGroupTouchEnd() {
 </script>
 
 <template>
-  <div class="entry-list-pane" @touchstart="handleTouchStart" @touchend="handleTouchEnd">
+  <div class="entry-list-pane" @touchstart.passive="handleTouchStart" @touchend.passive="handleTouchEnd">
     <!-- 顶栏：书库选择、快捷绑定筛选与功能视图切换 -->
     <header class="book-header">
       <!-- 快捷范围胶囊栏 (全部/角色卡/当前会话/全局) -->
