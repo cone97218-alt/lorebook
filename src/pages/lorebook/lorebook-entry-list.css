@@ -349,20 +349,39 @@
 
 .sort-wrapper,
 .filter-wrapper {
+  position: relative;
   flex-shrink: 0;
+}
+
+.sort-wrapper::after,
+.filter-wrapper::after {
+  content: '';
+  position: absolute;
+  right: 9px;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid var(--flb-ink-muted);
+  border-bottom: 1.5px solid var(--flb-ink-muted);
+  transform: translateY(-72%) rotate(45deg);
+  pointer-events: none;
 }
 
 .sort-select,
 .filter-select {
+  appearance: none;
+  -webkit-appearance: none;
   height: 36px;
-  padding: 0 8px;
+  padding: 0 24px 0 10px;
   border: 1px solid var(--flb-line);
   border-radius: var(--flb-radius-sm);
   background: var(--flb-surface-2);
   color: var(--flb-ink);
   font-size: 12px;
+  font-family: inherit;
   outline: none;
   cursor: pointer;
+  transition: border-color 0.15s;
 }
 
 .sort-select:focus,

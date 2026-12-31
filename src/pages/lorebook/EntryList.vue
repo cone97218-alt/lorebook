@@ -62,6 +62,7 @@ import BookBindMenu from './components/BookBindMenu.vue';
 import GlobalReplaceModal from './components/GlobalReplaceModal.vue';
 import BatchOrderPosModals from './components/BatchOrderPosModals.vue';
 import BackupModal from '@/components/BackupModal.vue';
+import BookSelectDropdown from './components/BookSelectDropdown.vue';
 
 const showNewBookModal = ref(false);
 const newBookName = ref('');
@@ -274,10 +275,9 @@ function setBookScope(scope: BookScopeFilter) {
   void switchBookScope(scope);
 }
 
-async function onBookChange(e: Event) {
-  const target = e.target as HTMLSelectElement;
-  if (target.value) {
-    await selectWorldBook(target.value);
+async function onSelectBook(name: string) {
+  if (name && name !== lorebookState.currentBook) {
+    await selectWorldBook(name);
   }
 }
 
@@ -662,16 +662,13 @@ function onGroupTouchEnd() {
       <!-- 世界书选择与管理操作 -->
       <div class="book-selector-row">
         <div class="select-wrapper">
-          <i :class="(lorebookState.isLoadingData || lorebookState.isLoadingBooks) ? 'fa-solid fa-circle-notch fa-spin book-icon' : 'fa-solid fa-book-bookmark book-icon'"></i>
-          <select
-            :value="lorebookState.currentBook"
-            @change="onBookChange"
-            class="book-select"
+          <BookSelectDropdown
+            :books="filteredBooks"
+            :model-value="lorebookState.currentBook"
             :disabled="lorebookState.isLoadingBooks"
-          >
-            <option v-if="filteredBooks.length === 0" value="">--- 无可用世界书 ---</option>
-            <option v-for="b in filteredBooks" :key="b" :value="b">{{ b }}</option>
-          </select>
+            :loading="lorebookState.isLoadingData || lorebookState.isLoadingBooks"
+            @change="onSelectBook"
+          />
         </div>
 
         <!-- 当前世界书绑定按钮 (仅在「全部」世界书标签页常驻顶栏；其余标签页收纳在 ... 更多菜单中) -->

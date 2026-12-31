@@ -1,12 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import {
   cardLoreUpdateState as st,
   closeCardLoreUpdate,
   applyCardLoreUpdate,
   setCardLoreFilter,
-  toggleCardLoreEntry,
-  setCardLoreExpandedAll,
   setEntryChoice,
   setAllEntryChoices,
 } from '@/state/cardLoreUpdate';
@@ -39,10 +37,72 @@ const hasChanges = computed(() => {
   return changedCount.value > 0;
 });
 
-const allExpanded = computed(() => {
-  const changed = entries.value.filter(e => e.status !== 'unchanged');
-  return changed.length > 0 && changed.every(e => st.expanded[e.key]);
+const activeKey = ref('');
+const scrollRef = ref<HTMLElement | null>(null);
+
+const currentIndex = computed(() => {
+  const list = filteredEntries.value;
+  const idx = list.findIndex(e => e.key === activeKey.value);
+  return idx >= 0 ? idx : 0;
 });
+
+const currentEntry = computed<EntryDiff | null>(() => filteredEntries.value[currentIndex.value] ?? null);
+
+watch(
+  filteredEntries,
+  list => {
+    if (!list.some(e => e.key === activeKey.value)) {
+      activeKey.value = list[0]?.key ?? '';
+    }
+  },
+  { immediate: true },
+);
+
+watch(
+  () => st.visible,
+  visible => {
+    if (visible) activeKey.value = '';
+  },
+);
+
+watch(activeKey, () => {
+  void nextTick(() => {
+    if (scrollRef.value) scrollRef.value.scrollTop = 0;
+  });
+});
+
+function selectEntry(key: string): void {
+  if (key && key !== activeKey.value) activeKey.value = key;
+}
+
+function go(delta: number): void {
+  const list = filteredEntries.value;
+  if (list.length === 0) return;
+  const next = Math.min(list.length - 1, Math.max(0, currentIndex.value + delta));
+  const target = list[next];
+  if (target && target.key !== activeKey.value) activeKey.value = target.key;
+}
+
+let touchStartX = 0;
+let touchStartY = 0;
+
+function onTouchStart(e: TouchEvent): void {
+  const t = e.touches?.[0];
+  if (!t) return;
+  touchStartX = t.clientX;
+  touchStartY = t.clientY;
+}
+
+function onTouchEnd(e: TouchEvent): void {
+  const t = e.changedTouches?.[0];
+  if (!t) return;
+  const dx = t.clientX - touchStartX;
+  const dy = t.clientY - touchStartY;
+  // 只响应明显的横向滑动，避免与纵向滚动/选择文字冲突
+  if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+  if (dx < 0) go(1);
+  else go(-1);
+}
 
 const sourceLabel = computed(() => {
   if (st.source === 'native') return '酒馆原生导入';
@@ -188,126 +248,167 @@ function onMaskClick(): void {
               <button class="clu-link-btn" @click="setAllEntryChoices('new')">全用新版</button>
               <span class="clu-sep">·</span>
               <button class="clu-link-btn" @click="setAllEntryChoices('old')">全留旧版</button>
-              <span class="clu-sep">·</span>
-              <button class="clu-link-btn" @click="setCardLoreExpandedAll(!allExpanded)">
-                {{ allExpanded ? '全部收起' : '全部展开' }}
+            </div>
+          </div>
+
+          <div v-if="filteredEntries.length === 0" class="clu-list-empty clu-list-empty-box">
+            <i class="fa-regular fa-folder-open"></i>
+            <span>当前筛选下没有条目</span>
+          </div>
+
+          <template v-else>
+            <div class="clu-pager">
+              <button
+                type="button"
+                class="clu-nav-btn"
+                :disabled="currentIndex <= 0"
+                aria-label="上一条"
+                @click="go(-1)"
+              >
+                <i class="fa-solid fa-chevron-left"></i>
+              </button>
+              <div class="clu-pager-mid">
+                <span class="clu-pager-count">{{ currentIndex + 1 }} <em>/</em> {{ filteredEntries.length }}</span>
+                <span class="clu-pager-hint">左右滑动切换条目</span>
+              </div>
+              <button
+                type="button"
+                class="clu-nav-btn"
+                :disabled="currentIndex >= filteredEntries.length - 1"
+                aria-label="下一条"
+                @click="go(1)"
+              >
+                <i class="fa-solid fa-chevron-right"></i>
               </button>
             </div>
-          </div>
 
-          <div class="clu-list">
-            <div v-if="filteredEntries.length === 0" class="clu-list-empty">
-              <i class="fa-regular fa-folder-open"></i>
-              <span>当前筛选下没有条目</span>
+            <div v-if="filteredEntries.length > 1" class="clu-strip">
+              <button
+                v-for="(e, i) in filteredEntries"
+                :key="e.key"
+                type="button"
+                class="clu-strip-chip"
+                :class="[`s-${e.status}`, { active: e.key === activeKey, kept: e.choice === 'old' }]"
+                @click="selectEntry(e.key)"
+              >
+                <span class="clu-strip-idx">{{ i + 1 }}</span>
+                <span class="clu-strip-name">{{ e.title }}</span>
+              </button>
             </div>
 
-            <article
-              v-for="e in filteredEntries"
-              :key="e.key"
-              class="clu-card"
-              :class="[`st-${e.status}`, { expanded: st.expanded[e.key], kept: e.choice === 'old' }]"
+            <div
+              ref="scrollRef"
+              class="clu-list"
+              @touchstart.passive="onTouchStart"
+              @touchend.passive="onTouchEnd"
             >
-              <header class="clu-card-head" @click="toggleCardLoreEntry(e.key)">
-                <span class="clu-badge" :class="`b-${e.status}`">{{ statusLabel(e.status) }}</span>
-                <span class="clu-card-title">{{ e.title }}</span>
-                <span class="clu-card-uid">#{{ e.newUid ?? e.oldUid }}</span>
-                <i class="fa-solid fa-chevron-down clu-chevron"></i>
-              </header>
+              <article
+                v-if="currentEntry"
+                :key="currentEntry.key"
+                class="clu-card"
+                :class="[`st-${currentEntry.status}`, { expanded: true, kept: currentEntry.choice === 'old' }]"
+              >
+                <header class="clu-card-head clu-card-head-static">
+                  <span class="clu-badge" :class="`b-${currentEntry.status}`">{{ statusLabel(currentEntry.status) }}</span>
+                  <span class="clu-card-title">{{ currentEntry.title }}</span>
+                  <span class="clu-card-uid">#{{ currentEntry.newUid ?? currentEntry.oldUid }}</span>
+                </header>
 
-              <div v-if="e.status === 'modified' && e.changes.length" class="clu-card-meta">
-                <span v-for="c in e.changes.slice(0, 4)" :key="c.field" class="clu-meta-chip">{{ c.label }}</span>
-                <span v-if="e.changes.length > 4" class="clu-meta-more">+{{ e.changes.length - 4 }}</span>
-              </div>
-
-              <div v-if="st.expanded[e.key]" class="clu-card-body">
-                <!-- 修改项：字段级差异 -->
-                <template v-if="e.status === 'modified'">
-                  <div v-for="c in e.changes" :key="c.field" class="clu-change">
-                    <div class="clu-change-head">
-                      <span class="clu-change-label">{{ c.label }}</span>
-                      <span v-if="c.kind === 'content' && (c.contentAddedLines || c.contentRemovedLines)" class="clu-content-stats">
-                        <span v-if="c.contentAddedLines" class="add">+{{ c.contentAddedLines }}</span>
-                        <span v-if="c.contentRemovedLines" class="del">−{{ c.contentRemovedLines }}</span>
-                      </span>
-                    </div>
-
-                    <!-- 正文：单行字符级内联 diff -->
-                    <div v-if="c.kind === 'content' && c.inlineSegments" class="clu-inline-diff">
-                      <template v-for="(seg, i) in c.inlineSegments" :key="i">
-                        <span v-if="seg.kind === 'same'" class="clu-seg same">{{ seg.text }}</span>
-                        <span v-else-if="seg.kind === 'del'" class="clu-seg del">{{ seg.text }}</span>
-                        <span v-else class="clu-seg add">{{ seg.text }}</span>
-                      </template>
-                    </div>
-
-                    <!-- 正文：多行行级 diff -->
-                    <div v-else-if="c.kind === 'content' && c.lines" class="clu-line-diff">
-                      <template v-for="(ln, i) in c.lines" :key="i">
-                        <div v-if="ln.kind === 'gap'" class="clu-line gap">
-                          <span class="clu-gap-text">··· 省略 {{ ln.count }} 行相同内容</span>
-                        </div>
-                        <div v-else class="clu-line" :class="ln.kind">
-                          <span class="clu-gutter">{{ ln.kind === 'add' ? '+' : ln.kind === 'del' ? '−' : ' ' }}</span>
-                          <span class="clu-line-text">{{ ln.text || ' ' }}</span>
-                        </div>
-                      </template>
-                    </div>
-
-                    <!-- 列表字段：关键词增删 -->
-                    <div v-else-if="c.kind === 'list'" class="clu-chips">
-                      <span v-for="k in c.removedItems || []" :key="`r-${k}`" class="clu-chip del">
-                        <i class="fa-solid fa-minus"></i>{{ k }}
-                      </span>
-                      <span v-for="k in c.addedItems || []" :key="`a-${k}`" class="clu-chip add">
-                        <i class="fa-solid fa-plus"></i>{{ k }}
-                      </span>
-                      <span v-if="!(c.removedItems?.length || c.addedItems?.length)" class="clu-chip muted">
-                        {{ c.afterText || '（空）' }}
-                      </span>
-                    </div>
-
-                    <!-- 普通字段：旧值 → 新值 -->
-                    <div v-else class="clu-scalar">
-                      <span class="clu-val old">{{ c.beforeText || '（空）' }}</span>
-                      <i class="fa-solid fa-arrow-right-long clu-arrow"></i>
-                      <span class="clu-val new">{{ c.afterText || '（空）' }}</span>
-                    </div>
-                  </div>
-                </template>
-
-                <!-- 新增 / 删除 / 未变：条目预览 -->
-                <template v-else>
-                  <div class="clu-preview">
-                    <div v-if="entryKeys(e).length" class="clu-chips">
-                      <span v-for="k in entryKeys(e)" :key="k" class="clu-chip muted">{{ k }}</span>
-                    </div>
-                    <div class="clu-preview-text">{{ entryContent(e) || '（空正文）' }}</div>
-                    <div class="clu-preview-config">
-                      <span v-for="item in entryConfigSummary(e)" :key="item">{{ item }}</span>
-                    </div>
-                  </div>
-                </template>
-
-                <!-- 逐条取舍 -->
-                <div v-if="e.status !== 'unchanged'" class="clu-choice">
-                  <button
-                    class="clu-choice-btn"
-                    :class="{ active: e.choice === 'new' }"
-                    @click.stop="setEntryChoice(e.key, 'new')"
-                  >
-                    {{ e.status === 'added' ? '加入新版' : e.status === 'removed' ? '删除旧条目' : '采用新版' }}
-                  </button>
-                  <button
-                    class="clu-choice-btn"
-                    :class="{ active: e.choice === 'old' }"
-                    @click.stop="setEntryChoice(e.key, 'old')"
-                  >
-                    {{ e.status === 'added' ? '不加入' : e.status === 'removed' ? '保留旧条目' : '保留旧版' }}
-                  </button>
+                <div v-if="currentEntry.status === 'modified' && currentEntry.changes.length" class="clu-card-meta">
+                  <span v-for="c in currentEntry.changes.slice(0, 4)" :key="c.field" class="clu-meta-chip">{{ c.label }}</span>
+                  <span v-if="currentEntry.changes.length > 4" class="clu-meta-more">+{{ currentEntry.changes.length - 4 }}</span>
                 </div>
-              </div>
-            </article>
-          </div>
+
+                <div class="clu-card-body">
+                  <!-- 修改项：字段级差异 -->
+                  <template v-if="currentEntry.status === 'modified'">
+                    <div v-for="c in currentEntry.changes" :key="c.field" class="clu-change">
+                      <div class="clu-change-head">
+                        <span class="clu-change-label">{{ c.label }}</span>
+                        <span v-if="c.kind === 'content' && (c.contentAddedLines || c.contentRemovedLines)" class="clu-content-stats">
+                          <span v-if="c.contentAddedLines" class="add">+{{ c.contentAddedLines }}</span>
+                          <span v-if="c.contentRemovedLines" class="del">−{{ c.contentRemovedLines }}</span>
+                        </span>
+                      </div>
+
+                      <!-- 正文：单行字符级内联 diff -->
+                      <div v-if="c.kind === 'content' && c.inlineSegments" class="clu-inline-diff">
+                        <template v-for="(seg, i) in c.inlineSegments" :key="i">
+                          <span v-if="seg.kind === 'same'" class="clu-seg same">{{ seg.text }}</span>
+                          <span v-else-if="seg.kind === 'del'" class="clu-seg del">{{ seg.text }}</span>
+                          <span v-else class="clu-seg add">{{ seg.text }}</span>
+                        </template>
+                      </div>
+
+                      <!-- 正文：多行行级 diff -->
+                      <div v-else-if="c.kind === 'content' && c.lines" class="clu-line-diff">
+                        <template v-for="(ln, i) in c.lines" :key="i">
+                          <div v-if="ln.kind === 'gap'" class="clu-line gap">
+                            <span class="clu-gap-text">··· 省略 {{ ln.count }} 行相同内容</span>
+                          </div>
+                          <div v-else class="clu-line" :class="ln.kind">
+                            <span class="clu-gutter">{{ ln.kind === 'add' ? '+' : ln.kind === 'del' ? '−' : ' ' }}</span>
+                            <span class="clu-line-text">{{ ln.text || ' ' }}</span>
+                          </div>
+                        </template>
+                      </div>
+
+                      <!-- 列表字段：关键词增删 -->
+                      <div v-else-if="c.kind === 'list'" class="clu-chips">
+                        <span v-for="k in c.removedItems || []" :key="`r-${k}`" class="clu-chip del">
+                          <i class="fa-solid fa-minus"></i>{{ k }}
+                        </span>
+                        <span v-for="k in c.addedItems || []" :key="`a-${k}`" class="clu-chip add">
+                          <i class="fa-solid fa-plus"></i>{{ k }}
+                        </span>
+                        <span v-if="!(c.removedItems?.length || c.addedItems?.length)" class="clu-chip muted">
+                          {{ c.afterText || '（空）' }}
+                        </span>
+                      </div>
+
+                      <!-- 普通字段：旧值 → 新值 -->
+                      <div v-else class="clu-scalar">
+                        <span class="clu-val old">{{ c.beforeText || '（空）' }}</span>
+                        <i class="fa-solid fa-arrow-right-long clu-arrow"></i>
+                        <span class="clu-val new">{{ c.afterText || '（空）' }}</span>
+                      </div>
+                    </div>
+                  </template>
+
+                  <!-- 新增 / 删除 / 未变：条目预览 -->
+                  <template v-else>
+                    <div class="clu-preview">
+                      <div v-if="entryKeys(currentEntry).length" class="clu-chips">
+                        <span v-for="k in entryKeys(currentEntry)" :key="k" class="clu-chip muted">{{ k }}</span>
+                      </div>
+                      <div class="clu-preview-text">{{ entryContent(currentEntry) || '（空正文）' }}</div>
+                      <div class="clu-preview-config">
+                        <span v-for="item in entryConfigSummary(currentEntry)" :key="item">{{ item }}</span>
+                      </div>
+                    </div>
+                  </template>
+
+                  <!-- 逐条取舍 -->
+                  <div v-if="currentEntry.status !== 'unchanged'" class="clu-choice">
+                    <button
+                      class="clu-choice-btn"
+                      :class="{ active: currentEntry.choice === 'new' }"
+                      @click.stop="setEntryChoice(currentEntry.key, 'new')"
+                    >
+                      {{ currentEntry.status === 'added' ? '加入新版' : currentEntry.status === 'removed' ? '删除旧条目' : '采用新版' }}
+                    </button>
+                    <button
+                      class="clu-choice-btn"
+                      :class="{ active: currentEntry.choice === 'old' }"
+                      @click.stop="setEntryChoice(currentEntry.key, 'old')"
+                    >
+                      {{ currentEntry.status === 'added' ? '不加入' : currentEntry.status === 'removed' ? '保留旧条目' : '保留旧版' }}
+                    </button>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </template>
 
           <footer class="clu-foot">
             <div class="clu-foot-info">
@@ -1110,6 +1211,159 @@ function onMaskClick(): void {
   opacity: 0;
 }
 
+/* ---------- 条目切换器 ---------- */
+.clu-pager {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 16px 6px;
+  flex-shrink: 0;
+}
+
+.clu-nav-btn {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 1px solid var(--flb-line);
+  background: var(--flb-surface);
+  color: var(--flb-ink-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, opacity 0.15s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.clu-nav-btn:hover:not(:disabled) {
+  background: var(--flb-surface-2);
+  color: var(--flb-ink);
+}
+
+.clu-nav-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.clu-pager-mid {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+}
+
+.clu-pager-count {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--flb-ink);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3px;
+}
+
+.clu-pager-count em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--flb-ink-muted);
+  margin: 0 1px;
+}
+
+.clu-pager-hint {
+  font-size: 11px;
+  color: var(--flb-ink-muted);
+}
+
+.clu-strip {
+  display: flex;
+  gap: 6px;
+  padding: 0 16px 8px;
+  overflow-x: auto;
+  flex-shrink: 0;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.clu-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.clu-strip-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 150px;
+  height: 30px;
+  padding: 0 10px 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--flb-line);
+  background: var(--flb-surface);
+  color: var(--flb-ink-soft);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.clu-strip-idx {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 600;
+  background: var(--flb-surface-2);
+  color: var(--flb-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.clu-strip-chip.s-modified .clu-strip-idx {
+  background: var(--flb-tone-warn-soft);
+  color: var(--flb-tone-warn);
+}
+
+.clu-strip-chip.s-added .clu-strip-idx {
+  background: var(--flb-tone-ok-soft);
+  color: var(--flb-tone-ok);
+}
+
+.clu-strip-chip.s-removed .clu-strip-idx {
+  background: var(--flb-tone-danger-soft);
+  color: var(--flb-tone-danger);
+}
+
+.clu-strip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clu-strip-chip.active {
+  border-color: var(--flb-line-strong);
+  background: var(--flb-surface-2);
+  color: var(--flb-ink);
+  font-weight: 600;
+}
+
+.clu-strip-chip.kept {
+  opacity: 0.62;
+}
+
+.clu-list-empty-box {
+  padding: 28px 0;
+}
+
+.clu-card-head-static {
+  cursor: default;
+}
+
 /* ---------- 移动端：底部抽屉 ---------- */
 @media (max-width: 640px) {
   .clu-mask {
@@ -1166,6 +1420,28 @@ function onMaskClick(): void {
 
   .clu-toolbar {
     padding: 6px 14px 4px;
+  }
+
+  .clu-pager {
+    padding: 2px 12px 4px;
+  }
+
+  .clu-nav-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+
+  .clu-pager-hint {
+    display: none;
+  }
+
+  .clu-strip {
+    padding: 0 12px 6px;
+  }
+
+  .clu-strip-chip {
+    height: 34px;
   }
 
   .clu-list {
