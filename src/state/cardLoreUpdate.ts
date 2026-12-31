@@ -25,7 +25,7 @@ import {
   saveImmediately,
 } from '@/state/lorebook';
 
-export type CardLoreSource = 'native' | 'tavern-helper' | 'manual';
+export type CardLoreSource = 'native' | 'tavern-helper' | 'tauri-conflict' | 'manual';
 
 export type CardLoreFilter = 'changed' | 'all' | 'modified' | 'added' | 'removed' | 'unchanged';
 
@@ -64,6 +64,13 @@ export const cardLoreUpdateState = reactive<CardLoreUpdateState>({
   pendingKey: '',
 });
 
+export interface ExternalCardLoreHooks {
+  /** 由外部接管落盘（例如 TauriTavern 的冲突解析接口），返回合并后的世界书数据 */
+  onApply: (merged: WorldInfoData) => Promise<boolean> | boolean;
+  /** 用户取消/关闭弹窗（外部据此走“保留当前”分支） */
+  onCancel: () => void;
+}
+
 export interface OpenCardLoreOptions {
   source: CardLoreSource;
   chid: number | string | null;
@@ -71,7 +78,10 @@ export interface OpenCardLoreOptions {
   bookName: string;
   incoming: WorldInfoData;
   existingData?: WorldInfoData | null;
+  external?: ExternalCardLoreHooks;
 }
+
+let externalHooks: ExternalCardLoreHooks | null = null;
 
 /**
  * 将角色卡内嵌世界书（character_book）转换为酒馆标准世界书数据
@@ -102,6 +112,7 @@ export async function openCardLoreUpdate(opts: OpenCardLoreOptions): Promise<boo
   if (cardLoreUpdateState.visible && cardLoreUpdateState.bookName === key) return false;
   if (cardLoreUpdateState.pendingKey === key) return false;
 
+  externalHooks = opts.external ?? null;
   cardLoreUpdateState.pendingKey = key;
   cardLoreUpdateState.visible = true;
   cardLoreUpdateState.loading = true;
@@ -150,6 +161,7 @@ export async function openCardLoreUpdate(opts: OpenCardLoreOptions): Promise<boo
 
 export function closeCardLoreUpdate(): void {
   if (cardLoreUpdateState.applying) return;
+  externalHooks = null;
   cardLoreUpdateState.visible = false;
   cardLoreUpdateState.loading = false;
   cardLoreUpdateState.error = '';
@@ -158,6 +170,21 @@ export function closeCardLoreUpdate(): void {
   cardLoreUpdateState.incoming = null;
   cardLoreUpdateState.bookName = '';
   cardLoreUpdateState.expanded = {};
+}
+
+/**
+ * 用户主动取消/关闭弹窗：若由外部流程（TauriTavern 冲突弹窗）打开，会通知其走“保留当前”分支
+ */
+export function cancelCardLoreUpdate(): void {
+  if (cardLoreUpdateState.applying) return;
+  const hooks = externalHooks;
+  externalHooks = null;
+  try {
+    hooks?.onCancel();
+  } catch (err) {
+    console.warn('[FluentLorebook] 外部取消回调异常:', err);
+  }
+  closeCardLoreUpdate();
 }
 
 export function setCardLoreFilter(filter: CardLoreFilter): void {
@@ -221,25 +248,38 @@ export async function applyCardLoreUpdate(): Promise<boolean> {
       });
     }
 
-    // 2. 写入世界书（直接走插件落盘通道：写缓存 + 通知事件，跳过原生编辑器重绘）
-    const ok = await saveWorldBookData(bookName, merged, { skipSort: true });
-    if (!ok) throw new Error('保存世界书失败');
-
-    // 3. 绑定为当前角色卡主世界书（持久化到角色卡扩展字段）
-    try {
-      await setCharacterPrimaryWorldBook(bookName, true);
-    } catch (err) {
-      console.warn('[FluentLorebook] 绑定角色卡主世界书失败:', err);
-    }
-
-    // 4. 刷新插件内状态
-    try {
-      refreshBoundBooks();
-      if (ui.open && lorebookState.currentBook === bookName) {
-        await selectWorldBook(bookName, true, true);
+    const hooks = externalHooks;
+    if (hooks) {
+      // 外部流程接管：由调用方（如 TauriTavern 冲突解析）完成服务端写入与角色卡绑定
+      externalHooks = null;
+      const okExt = await hooks.onApply(merged);
+      if (!okExt) throw new Error('应用更改失败');
+      try {
+        refreshBoundBooks();
+      } catch (err) {
+        console.warn('[FluentLorebook] 刷新绑定状态失败:', err);
       }
-    } catch (err) {
-      console.warn('[FluentLorebook] 刷新插件状态失败:', err);
+    } else {
+      // 2. 写入世界书（直接走插件落盘通道：写缓存 + 通知事件，跳过原生编辑器重绘）
+      const ok = await saveWorldBookData(bookName, merged, { skipSort: true });
+      if (!ok) throw new Error('保存世界书失败');
+
+      // 3. 绑定为当前角色卡主世界书（持久化到角色卡扩展字段）
+      try {
+        await setCharacterPrimaryWorldBook(bookName, true);
+      } catch (err) {
+        console.warn('[FluentLorebook] 绑定角色卡主世界书失败:', err);
+      }
+
+      // 4. 刷新插件内状态
+      try {
+        refreshBoundBooks();
+        if (ui.open && lorebookState.currentBook === bookName) {
+          await selectWorldBook(bookName, true, true);
+        }
+      } catch (err) {
+        console.warn('[FluentLorebook] 刷新插件状态失败:', err);
+      }
     }
 
     const parts: string[] = [];

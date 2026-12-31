@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import {
   cardLoreUpdateState as st,
-  closeCardLoreUpdate,
+  cancelCardLoreUpdate,
   applyCardLoreUpdate,
   setCardLoreFilter,
   setEntryChoice,
@@ -107,6 +107,7 @@ function onTouchEnd(e: TouchEvent): void {
 const sourceLabel = computed(() => {
   if (st.source === 'native') return '酒馆原生导入';
   if (st.source === 'tavern-helper') return '替换角色卡触发';
+  if (st.source === 'tauri-conflict') return '角色卡更新检测';
   return '手动对比';
 });
 
@@ -174,7 +175,7 @@ function entryContent(e: EntryDiff): string {
 
 function onMaskClick(): void {
   if (st.applying) return;
-  closeCardLoreUpdate();
+  cancelCardLoreUpdate();
 }
 </script>
 
@@ -200,7 +201,7 @@ function onMaskClick(): void {
               </div>
             </div>
           </div>
-          <button class="clu-close" :disabled="st.applying" aria-label="关闭" @click="closeCardLoreUpdate">
+          <button class="clu-close" :disabled="st.applying" aria-label="关闭" @click="cancelCardLoreUpdate">
             <i class="fa-solid fa-xmark"></i>
           </button>
         </header>
@@ -215,14 +216,14 @@ function onMaskClick(): void {
           <i class="fa-solid fa-circle-exclamation clu-state-icon error"></i>
           <div class="clu-state-title">无法对比</div>
           <div class="clu-state-desc">{{ st.error }}</div>
-          <button class="clu-btn ghost" @click="closeCardLoreUpdate">关闭</button>
+          <button class="clu-btn ghost" @click="cancelCardLoreUpdate">关闭</button>
         </div>
 
         <div v-else-if="st.diff && st.diff.identical" class="clu-state">
           <i class="fa-solid fa-circle-check clu-state-icon ok"></i>
           <div class="clu-state-title">内容完全一致</div>
           <div class="clu-state-desc">新版世界书与当前世界书没有任何差异，无需更新。</div>
-          <button class="clu-btn primary" @click="closeCardLoreUpdate">好的</button>
+          <button class="clu-btn primary" @click="cancelCardLoreUpdate">好的</button>
         </div>
 
         <template v-else-if="st.diff">
@@ -423,7 +424,7 @@ function onMaskClick(): void {
               </span>
             </div>
             <div class="clu-foot-btns">
-              <button class="clu-btn ghost" :disabled="st.applying" @click="closeCardLoreUpdate">取消</button>
+              <button class="clu-btn ghost" :disabled="st.applying" @click="cancelCardLoreUpdate">取消</button>
               <button class="clu-btn primary" :disabled="st.applying || !hasChanges" @click="applyCardLoreUpdate">
                 <i v-if="st.applying" class="fa-solid fa-circle-notch fa-spin"></i>
                 <span>{{ st.applying ? '正在应用…' : applyLabel }}</span>
